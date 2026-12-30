@@ -57,6 +57,22 @@ QList<CGDirectDisplayID> activeDisplays()
     return QList<CGDirectDisplayID>(ids, ids + n);
 }
 QRect rectOf(CGDirectDisplayID id) { return boundsOf(id).toRect(); }
+// The mode of that many points drawn with that many pixels, or null. Retained
+CGDisplayModeRef modeOf(CGDirectDisplayID id, QSize points, QSize pixels)
+{
+    const void *k[] = {kCGDisplayShowDuplicateLowResolutionModes}, *v[] = {kCFBooleanTrue};
+    CFDictionaryRef o = CFDictionaryCreate(nullptr, k, v, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    CFArrayRef all = CGDisplayCopyAllDisplayModes(id, o);
+    CFRelease(o);
+    CGDisplayModeRef found = nullptr;
+    for (CFIndex i = 0; all && i < CFArrayGetCount(all) && !found; ++i) {
+        auto m = CGDisplayModeRef(CFArrayGetValueAtIndex(all, i));
+        if (int(CGDisplayModeGetWidth(m)) == points.width() && int(CGDisplayModeGetHeight(m)) == points.height()
+            && int(CGDisplayModeGetPixelWidth(m)) == pixels.width() && int(CGDisplayModeGetPixelHeight(m)) == pixels.height()) found = CGDisplayModeRetain(m);
+    }
+    if (all) CFRelease(all);
+    return found;
+}
 CGPoint pointerNow()
 {
     CGEventRef e = CGEventCreate(nullptr);
@@ -158,9 +174,10 @@ public:
         uint32_t count = 0;
         CGGetDisplaysWithPoint(m_pos, 1, &on, &count);
         double k = 1;
-        if (count) {
+        if (count && isVirtual(on)) k = pictureScale(on); // cheap, and its mode may still change
+        else if (count) {
             auto i = m_scales.find(on);
-            if (i == m_scales.end()) i = m_scales.insert(on, scaleOf(on));
+            if (i == m_scales.end()) i = m_scales.insert(on, pictureScale(on));
             k = *i;
         }
         moveTo({m_pos.x + dx / k, m_pos.y + dy / k}, dx, dy);
@@ -222,8 +239,15 @@ private:
         moveTo(m_pos, 0, 0);
     }
 
+    // Pixels of the picture per point: the peer moves the pointer in pixels of the picture
+    double pictureScale(CGDirectDisplayID id) const
+    {
+        for (const auto &p : m_slots) if (p->id == id && p->mon.name.isEmpty()) return boundsOf(id).width() > 0 ? p->mon.w / boundsOf(id).width() : 1;
+        return scaleOf(id); // captured in its real pixels
+    }
+
     // As arranged on the desk, to the right of local ones aligned with the bottom edge; or where the user left them.
-    // macOS positions displays in points; these are shown one to one, so points are pixels
+    // macOS positions displays in points, as many as the peer's pixels unless a 4K one is drawn as 2560x1440
     void arrange()
     {
         if (!m_virtuals) { onArranged(); return; }
@@ -232,23 +256,51 @@ private:
             if (++m_attempts > 120) { m_arrangeTimer.stop(); Q_EMIT lost(tr("macOS did not create the displays.")); }
             return;
         }
+        // Drawn at 2x where planned. macOS takes a moment to offer that mode; without it, as it is
+        QList<CGDisplayModeRef> modes;
+        const auto plans = m_virtuals->plans();
+        for (qsizetype j = 0; j < plans.size(); ++j) {
+            const auto id = m_virtuals->ids()[j];
+            CGDisplayModeRef cur = CGDisplayCopyDisplayMode(id);
+            const bool done = plans[j].points == plans[j].pixels || (cur && int(CGDisplayModeGetPixelWidth(cur)) == plans[j].pixels.width() && int(CGDisplayModeGetWidth(cur)) == plans[j].points.width());
+            if (cur) CGDisplayModeRelease(cur);
+            CGDisplayModeRef m = done ? nullptr : modeOf(id, plans[j].points, plans[j].pixels);
+            if (!done && !m && m_attempts < 20) { for (auto x : modes) if (x) CGDisplayModeRelease(x); ++m_attempts; return; }
+            if (!done && !m) qWarning("displays: macOS offers no %dx%d mode drawn at %dx%d", plans[j].points.width(), plans[j].points.height(), plans[j].pixels.width(), plans[j].pixels.height());
+            modes << m;
+        }
         QRect localBounds, peerBounds;
         QList<QRect> allLocal;
         for (const auto id : now) if (!isVirtual(id)) { allLocal << rectOf(id); localBounds |= rectOf(id); }
-        QList<Monitor> requested;
-        for (const auto &p : m_slots) { peerBounds |= QRect(p->mon.x, p->mon.y, p->mon.w, p->mon.h); requested << p->mon; }
+        QList<Monitor> requested; // in points
+        for (size_t i = 0; i < m_slots.size(); ++i) {
+            auto m = m_slots[i]->mon;
+            if (i >= size_t(m_mirrorCount)) {
+                const QSize pt = plans[qsizetype(i) - m_mirrorCount].points;
+                m.x = m.x * pt.width() / std::max(1, m.w);
+                m.y = m.y * pt.height() / std::max(1, m.h);
+                m.w = pt.width();
+                m.h = pt.height();
+            }
+            peerBounds |= QRect(m.x, m.y, m.w, m.h);
+            requested << m;
+        }
         const auto beside = m_mirrorCount ? Layouts::placeBeside(requested, rectOf(m_slots[0]->id), allLocal) : QList<QPoint>();
         const auto saved = m_layouts.get(layoutSig());
         CGDisplayConfigRef c = nullptr;
-        if (CGBeginDisplayConfiguration(&c) != kCGErrorSuccess) { retryArrange(); return; }
+        if (CGBeginDisplayConfiguration(&c) != kCGErrorSuccess) { for (auto x : modes) if (x) CGDisplayModeRelease(x); retryArrange(); return; }
+        for (qsizetype j = 0; j < modes.size(); ++j) if (modes[j]) {
+            CGConfigureDisplayWithDisplayMode(c, m_virtuals->ids()[j], modes[j], nullptr);
+            CGDisplayModeRelease(modes[j]);
+        }
         for (size_t i = size_t(m_mirrorCount); i < m_slots.size(); ++i) {
-            const auto &m = m_slots[i]->mon;
+            const auto &m = requested[qsizetype(i)];
             const auto q = saved[QString::number(i)].toObject();
             // With the lid closed there may be none of this Mac's own: then as the peer has them
             const QPoint p = !q.isEmpty() ? QPoint(q["x"].toInt(), q["y"].toInt())
                 : m_mirrorCount ? beside[qsizetype(i) - m_mirrorCount]
                 : localBounds.isEmpty() ? QPoint(m.x - peerBounds.left(), m.y - peerBounds.top())
-                : QPoint(localBounds.right() + 1 + m.x - peerBounds.left(), localBounds.bottom() + 1 - m_slots[0]->mon.h + m.y);
+                : QPoint(localBounds.right() + 1 + m.x - peerBounds.left(), localBounds.bottom() + 1 - requested[0].h + m.y);
             CGConfigureDisplayOrigin(c, m_slots[i]->id, p.x(), p.y());
         }
         if (CGCompleteDisplayConfiguration(c, kCGConfigureForSession) != kCGErrorSuccess) { retryArrange(); return; }
@@ -262,7 +314,7 @@ private:
         m_scales.clear();
         for (size_t i = 0; i < m_slots.size(); ++i) {
             auto &p = *m_slots[i];
-            p.video = std::make_unique<MacVideo>(p.id,
+            p.video = std::make_unique<MacVideo>(p.id, p.mon.name.isEmpty() ? QSize(p.mon.w, p.mon.h) : QSize(),
                 [this, n = int(i)](bool k, const QByteArray &d) { QMetaObject::invokeMethod(this, [this, n, k, d] { Q_EMIT packet(n, k, d); }, Qt::QueuedConnection); },
                 [this](const QString &why) { QMetaObject::invokeMethod(this, [this, why] { Q_EMIT lost(why); }, Qt::QueuedConnection); });
             if (p.active) p.video->setActive(true);

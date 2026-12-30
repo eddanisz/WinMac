@@ -46,6 +46,7 @@
 #include "updater.h"
 #include "signature.h"
 #include "shortcuts_mac.h"
+#include "virtual_displays_mac.h"
 #include <openssl/evp.h>
 #ifdef Q_OS_WIN
 #ifndef NOMINMAX
@@ -1337,6 +1338,18 @@ private Q_SLOTS:
         }
         // And back, for a Mac lending its keyboard
         QVERIFY(pcKey(0x37) == 29 && pcKey(0x36) == 97 && pcKey(0x3B) == 125 && pcKey(0x3E) == 126 && pcKey(0x3A) == 56 && pcKey(0x08) == 46);
+    }
+    void macHiDpi()
+    {
+        // How a Mac draws each display it creates: sharp text, and the size of the peer's monitor
+        using P = MacVirtualDisplays;
+        const auto check = [](QSize asked, QSize points, QSize pixels) { const auto p = P::plan(asked); QCOMPARE(p.points, points); QCOMPARE(p.pixels, pixels); };
+        check({1920, 1080}, {1920, 1080}, {3840, 2160});
+        check({2560, 1440}, {2560, 1440}, {5120, 2880});
+        check({3840, 2160}, {2560, 1440}, {5120, 2880}); // as macOS's own default for 4K
+        check({3440, 1440}, {2292, 960}, {4584, 1920});
+        check({5120, 2880}, {5120, 2880}, {5120, 2880}); // too big for 2x even scaled: as it is
+        check({1366, 767}, {1366, 767}, {2732, 1534});
     }
 #ifdef Q_OS_WIN
     void winKeys()

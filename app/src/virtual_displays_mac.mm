@@ -50,20 +50,25 @@ std::unique_ptr<MacVirtualDisplays> MacVirtualDisplays::create(const QList<QSize
     }
     std::unique_ptr<MacVirtualDisplays> r(new MacVirtualDisplays);
     for (int i = 0; i < sizes.size(); ++i) {
-        const auto w = unsigned(sizes[i].width()), h = unsigned(sizes[i].height());
+        const Plan p = plan(sizes[i]);
+        const auto w = unsigned(p.pixels.width()), h = unsigned(p.pixels.height());
+        const bool hiDPI = p.pixels != p.points;
         id<PontellaDisplayDescriptor> desc = [[descriptorClass alloc] init];
         desc.queue = dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0);
         desc.name = [NSString stringWithFormat:@"Pontella-%d", i + 1]; // Session leaves out displays named so when mirroring
         desc.maxPixelsWide = w;
         desc.maxPixelsHigh = h;
-        desc.sizeInMillimeters = CGSizeMake(w * 25.4 / 110, h * 25.4 / 110); // as a typical 110 dpi monitor, so macOS doesn't scale it
+        // As the monitor it stands for: a typical 110 dpi one
+        desc.sizeInMillimeters = CGSizeMake(sizes[i].width() * 25.4 / 110, sizes[i].height() * 25.4 / 110);
         desc.vendorID = 0x506F;
         desc.productID = 0x6E74;
-        desc.serialNum = unsigned(i + 1);
+        // macOS remembers the mode chosen for each display: one per size, so it doesn't bring back another size's
+        desc.serialNum = (unsigned(i + 1) << 28) | (unsigned(sizes[i].width()) << 14) | unsigned(sizes[i].height());
         desc.terminationHandler = ^(id, id) {};
         id<PontellaDisplay> display = [[displayClass alloc] initWithDescriptor:desc];
         id<PontellaDisplaySettings> settings = [[settingsClass alloc] init];
-        settings.hiDPI = 0;
+        // With hiDPI, each mode is offered at 1x and also at 2x, half as many points: target_mac.cpp picks that one
+        settings.hiDPI = hiDPI ? 1 : 0;
         settings.modes = @[[[modeClass alloc] initWithWidth:w height:h refreshRate:60]];
         if (!display || !display.displayID || ![display applySettings:settings]) {
             *error = QObject::tr("macOS did not create the displays.");
@@ -71,6 +76,7 @@ std::unique_ptr<MacVirtualDisplays> MacVirtualDisplays::create(const QList<QSize
         }
         [r->d->displays addObject:display];
         r->m_ids << display.displayID;
+        r->m_plans << p;
     }
     return r;
 }

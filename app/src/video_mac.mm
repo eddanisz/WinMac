@@ -1,7 +1,9 @@
 // ScreenCaptureKit hands over NV12 frames, pointer included, only when something changed. They go to the shared Encoder,
-// which picks VideoToolbox when available. Everything here runs on one serial queue. Compiled with ARC
+// which picks VideoToolbox when available. Everything here runs on one serial queue. Compiled with ARC.
+// PONTELLA_VIDEO_STATS=1 logs size, frame rate and bitrate every 5 seconds
 #include "video_mac.h"
 #include "encoder.h"
+#include <QElapsedTimer>
 #include <QObject>
 #import <CoreMedia/CoreMedia.h>
 #import <CoreVideo/CoreVideo.h>
@@ -15,6 +17,7 @@
 
 struct MacVideo::Impl {
     uint32_t display = 0;
+    QSize size; // empty: real pixels
     Packet packet;
     Failed failed;
     dispatch_queue_t queue = dispatch_queue_create("pontella.video", DISPATCH_QUEUE_SERIAL);
@@ -23,6 +26,11 @@ struct MacVideo::Impl {
     CVPixelBufferRef last = nullptr; // latest frame: what is sent again when a keyframe is needed and nothing changes
     std::unique_ptr<Encoder> enc;
     int encW = 0, encH = 0, empty = 0;
+    quint64 generation = 0; // frames received, to know whether the screen has been still
+    const bool stats = qEnvironmentVariableIntValue("PONTELLA_VIDEO_STATS");
+    QElapsedTimer statsTimer;
+    qint64 statsBytes = 0, statsFrames = 0, statsKeys = 0;
+    int srcW = 0, srcH = 0;
     bool active = false, paused = false, keyframe = false, starting = false, closing = false;
 
     ~Impl() { if (last) CVPixelBufferRelease(last); }
@@ -59,7 +67,11 @@ struct MacVideo::Impl {
         }
         // In real pixels, for sharp text; even, as H.264 requires
         CGDisplayModeRef mode = CGDisplayCopyDisplayMode(display);
-        const size_t w = mode ? CGDisplayModeGetPixelWidth(mode) : size_t(target.width), h = mode ? CGDisplayModeGetPixelHeight(mode) : size_t(target.height);
+        // A display drawn at 2x for sharpness is scaled down to the monitor it stands for
+        const size_t w = !size.isEmpty() ? size_t(size.width()) : mode ? CGDisplayModeGetPixelWidth(mode) : size_t(target.width);
+        const size_t h = !size.isEmpty() ? size_t(size.height()) : mode ? CGDisplayModeGetPixelHeight(mode) : size_t(target.height);
+        srcW = mode ? int(CGDisplayModeGetPixelWidth(mode)) : 0;
+        srcH = mode ? int(CGDisplayModeGetPixelHeight(mode)) : 0;
         // As often as the display refreshes, up to 120 Hz: frames sooner, and the pointer drawn in them moves sooner
         const double hz = mode ? CGDisplayModeGetRefreshRate(mode) : 0;
         if (mode) CGDisplayModeRelease(mode);
@@ -72,6 +84,10 @@ struct MacVideo::Impl {
         c.colorSpaceName = kCGColorSpaceSRGB;
         c.showsCursor = YES;
         c.queueDepth = 3; // the fewest it allows: frames don't wait
+        if (@available(macOS 14.0, *)) {
+            c.captureResolution = SCCaptureResolutionBest; // from every pixel drawn, before scaling down
+            c.scalesToFit = YES;
+        }
         SCContentFilter *filter = [[SCContentFilter alloc] initWithDisplay:target excludingWindows:@[]];
         sink = [[PontellaVideoSink alloc] initWithOwner:me];
         stream = [[SCStream alloc] initWithFilter:filter configuration:c delegate:sink];
@@ -89,6 +105,12 @@ struct MacVideo::Impl {
         if (last) CVPixelBufferRelease(last);
         last = p;
         encode();
+        // Once the screen is still, the same frame again: what the bitrate cap took away while it moved comes back
+        const std::weak_ptr<Impl> w = weak;
+        const quint64 g = ++generation;
+        for (const int ms : {250, 1000}) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, int64_t(ms) * NSEC_PER_MSEC), queue, ^{
+            if (const auto me = w.lock(); me && me->generation == g) me->encode();
+        });
     }
     void encode()
     {
@@ -110,7 +132,21 @@ struct MacVideo::Impl {
         if (pkts.isEmpty()) { keyframe = true; if (++empty > 5) { enc.reset(); empty = 0; } }
         else empty = 0;
         for (const auto &t : pkts) packet(t.keyframe, t.data);
+        if (stats) countStats(pkts);
     }
+    void countStats(const QList<Encoder::Packet> &pkts)
+    {
+        if (!statsTimer.isValid()) statsTimer.start();
+        ++statsFrames;
+        for (const auto &t : pkts) { statsBytes += t.data.size(); statsKeys += t.keyframe; }
+        if (const qint64 ms = statsTimer.elapsed(); ms >= 5000) {
+            qInfo("display %u: %dx%d from %dx%d, %s, %.1f fps, %.1f Mbps, %lld keyframes", display, encW, encH, srcW, srcH, qPrintable(enc ? enc->name() : QString()),
+                  statsFrames * 1000.0 / ms, statsBytes * 8.0 / 1000 / ms, statsKeys);
+            statsTimer.restart();
+            statsBytes = statsFrames = statsKeys = 0;
+        }
+    }
+    std::weak_ptr<Impl> weak; // to itself, for what runs later
 };
 
 @implementation PontellaVideoSink {
@@ -140,9 +176,11 @@ struct MacVideo::Impl {
 }
 @end
 
-MacVideo::MacVideo(uint32_t display, Packet packet, Failed failed) : d(std::make_shared<Impl>())
+MacVideo::MacVideo(uint32_t display, QSize size, Packet packet, Failed failed) : d(std::make_shared<Impl>())
 {
+    d->weak = d;
     d->display = display;
+    d->size = QSize(size.width() & ~1, size.height() & ~1);
     d->packet = std::move(packet);
     d->failed = std::move(failed);
 }

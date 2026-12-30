@@ -1,4 +1,7 @@
 #include "devices.h"
+#include <QtGlobal>
+#include <algorithm>
+#include <utility>
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavutil/opt.h>
@@ -49,7 +52,9 @@ Encoder::Encoder(int w, int h, int fps, int bitrate, const QString &only) : d(ne
 Encoder::Encoder(int w, int h, Screen, const QString &only) : d(new Impl)
 {
     av_log_set_level(AV_LOG_FATAL); // lacking that GPU is normal, and libx264 logs everything
-    for (const char *n : {"h264_videotoolbox", "h264_vaapi", "h264_nvenc", "h264_amf", "h264_qsv", "h264_mf", "libx264", "libopenh264"}) {
+    // VideoToolbox twice: by quality where it can (Apple silicon), then by bitrate
+    bool vtQuality = true;
+    for (const char *n : {"h264_videotoolbox", "h264_videotoolbox", "h264_vaapi", "h264_nvenc", "h264_amf", "h264_qsv", "h264_mf", "libx264", "libopenh264"}) {
         const AVCodec *k = avcodec_find_encoder_by_name(n);
         if (!k || (!only.isEmpty() && only != QLatin1String(n))) continue;
 #ifdef Q_OS_WIN
@@ -96,7 +101,19 @@ Encoder::Encoder(int w, int h, Screen, const QString &only) : d(new Impl)
         } else if (!qstrcmp(n, "h264_amf")) {
             for (const auto &[k2, v] : {std::pair("usage", "ultralowlatency"), {"quality", "speed"}, {"rc", "cqp"}, {"qp_i", "22"}, {"qp_p", "22"}, {"forced_idr", "1"}}) av_dict_set(&o, k2, v, 0);
         } else if (!qstrcmp(n, "h264_videotoolbox")) {
-            c->bit_rate = 25000000;
+            const bool byQuality = std::exchange(vtQuality, false);
+#ifndef Q_PROCESSOR_ARM_64
+            if (byQuality) { avcodec_free_context(&c); continue; } // only Apple silicon has it
+#endif
+            if (byQuality) {
+                // Constant quality, as the constant QP of the others: text stays sharp. A busy screen is capped, and the
+                // frame sent again when it stops (video_mac.mm) gets back what the cap took away
+                bool set = false;
+                const double q = qEnvironmentVariable("PONTELLA_QUALITY").toDouble(&set);
+                c->flags |= AV_CODEC_FLAG_QSCALE;
+                c->global_quality = int(std::clamp(set ? q : 0.8, 0.3, 1.0) * 100 * FF_QP2LAMBDA);
+                c->rc_max_rate = 80000000;
+            } else c->bit_rate = 25000000;
             for (const auto &[k2, v] : {std::pair("realtime", "1"), {"prio_speed", "1"}, {"allow_sw", "0"}, {"profile", "high"}}) av_dict_set(&o, k2, v, 0);
         } else if (!qstrcmp(n, "h264_qsv")) {
             c->global_quality = 22;

@@ -82,7 +82,21 @@ Keys a Mac lacks use the ones Apple puts in their place: Help is Insert, F13 Pri
 
 For **Extend** and **Mirror and extend**, Pontella creates displays the size of the other computer's monitors with `CGVirtualDisplay`. macOS has no public API for this; DeskPad and BetterDisplay use the same private one, without a driver. A macOS update could change or remove it: Pontella then says so, and Mirror keeps working.
 
+Where it fits, macOS draws each one at twice the size (HiDPI) and Pontella scales the picture down to the monitor: text is as sharp as on a Retina screen and things keep the size they have on that monitor. That covers 1080p and 1440p monitors. A 4K one is drawn as macOS's own default for 4K, laid out as 2560×1440. Larger ones are drawn as they are.
+
 They are placed to the right of this Mac's own displays, aligned with the bottom edge, and laid out among themselves as on the other computer. Move them in System Settings → Displays while they are in use: Pontella remembers where they were for that set of monitors. They disappear when Pontella stops using them.
+
+### Picture quality
+
+On Apple silicon, VideoToolbox encodes at a constant quality, capped at 80 Mbps per display while the screen changes a lot. When the screen stops, the last frame is sent again so it gets back the detail the cap took away. Intel Macs use 25 Mbps.
+
+To tune it, start Pontella from Terminal:
+
+```bash
+PONTELLA_VIDEO_STATS=1 PONTELLA_QUALITY=0.8 /Applications/Pontella.app/Contents/MacOS/Pontella
+```
+
+`PONTELLA_VIDEO_STATS=1` prints every 5 seconds, for each display, the size sent and the size drawn, frames per second and Mbps. `PONTELLA_QUALITY` goes from 0.3 to 1.0 (0.8 by default): higher is sharper and uses more network.
 
 ### With the lid closed
 

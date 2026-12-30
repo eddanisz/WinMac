@@ -11,14 +11,31 @@
 class MacVirtualDisplays
 {
 public:
-    // One per size, its pixels shown one to one. Null, with the reason, if macOS doesn't allow it.
+    // One per size. Null, with the reason, if macOS doesn't allow it.
     // They take a moment to come online: until then they aren't in the active display list
     static std::unique_ptr<MacVirtualDisplays> create(const QList<QSize> &sizes, QString *error);
     ~MacVirtualDisplays(); // and they disappear
+    // Where it fits, macOS draws each at twice the size asked (HiDPI) and the capture scales it down to that size: text
+    // as sharp as on a Retina screen, laid out as on the monitor. A 4K one is drawn as 2560x1440 at 2x, as macOS's own
+    // default for 4K. The rest at 1x
+    struct Plan { QSize points, pixels; };
+    static Plan plan(QSize asked)
+    {
+        // macOS's limits for a virtual display
+        const auto fits = [](QSize s) { return s.width() <= 8192 && s.height() <= 8192 && qint64(s.width()) * s.height() <= 16777216; };
+        if (fits(asked * 2)) return {asked, asked * 2};
+        if (asked.width() >= 3000) {
+            const QSize points(asked.width() * 2 / 3 & ~1, asked.height() * 2 / 3 & ~1);
+            if (fits(points * 2)) return {points, points * 2};
+        }
+        return {asked, asked};
+    }
     QList<uint32_t> ids() const { return m_ids; } // CGDirectDisplayID, in the order asked
+    QList<Plan> plans() const { return m_plans; }
     struct Impl;
 private:
     MacVirtualDisplays();
     QList<uint32_t> m_ids;
+    QList<Plan> m_plans;
     std::unique_ptr<Impl> d;
 };

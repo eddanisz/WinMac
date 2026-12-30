@@ -2,6 +2,7 @@
 // which picks VideoToolbox when available. Everything here runs on one serial queue. Compiled with ARC
 #include "video_mac.h"
 #include "encoder.h"
+#include <QObject>
 #import <CoreMedia/CoreMedia.h>
 #import <CoreVideo/CoreVideo.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>

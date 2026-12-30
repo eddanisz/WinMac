@@ -1,8 +1,8 @@
 // macOS using another computer's monitors. For now it only mirrors the displays it already has: macOS offers no public way
 // to create new ones (docs/macos.md). Keyboard and mouse are injected as if they came from a device.
 // Needs the Screen Recording and Accessibility permissions.
-#include "keys_mac.h"
 #include "mac_util.h"
+#include "shortcuts_mac.h"
 #include "target.h"
 #include "video_mac.h"
 #include <QElapsedTimer>
@@ -64,25 +64,6 @@ int repeatMs(CFStringRef key, int fallback)
     return std::max(1, v) * 15;
 }
 
-// macOS takes modifiers from each event's flags, not from earlier keys: keep track of them
-struct Modifier { int vk; CGEventFlags flags; };
-constexpr Modifier Modifiers[] = {
-    {0x38, kCGEventFlagMaskShift | 0x2}, {0x3C, kCGEventFlagMaskShift | 0x4}, {0x3B, kCGEventFlagMaskControl | 0x1}, {0x3E, kCGEventFlagMaskControl | 0x2000},
-    {0x3A, kCGEventFlagMaskAlternate | 0x20}, {0x3D, kCGEventFlagMaskAlternate | 0x40}, {0x37, kCGEventFlagMaskCommand | 0x8}, {0x36, kCGEventFlagMaskCommand | 0x10},
-};
-// What a real keyboard adds to some keys; a few apps look at it
-CGEventFlags keyFlags(int vk)
-{
-    if (vk >= 0x7B && vk <= 0x7E) return kCGEventFlagMaskNumericPad | kCGEventFlagMaskSecondaryFn; // arrows
-    if (vk == 0x41 || vk == 0x43 || vk == 0x45 || vk == 0x47 || vk == 0x4B || vk == 0x4C || vk == 0x4E || (vk >= 0x51 && vk <= 0x5C && vk != 0x5A)) return kCGEventFlagMaskNumericPad;
-    switch (vk) {
-    case 0x72: case 0x73: case 0x74: case 0x75: case 0x77: case 0x79: // Help, Home, Page Up, Delete, End, Page Down
-    case 0x7A: case 0x78: case 0x63: case 0x76: case 0x60: case 0x61: case 0x62: case 0x64: case 0x65: case 0x6D: case 0x67: case 0x6F: // F1 to F12
-    case 0x69: case 0x6B: case 0x71: case 0x6A: case 0x40: case 0x4F: case 0x50: case 0x5A: return kCGEventFlagMaskSecondaryFn;
-    }
-    return 0;
-}
-
 class MacTarget : public Target
 {
 public:
@@ -93,7 +74,7 @@ public:
         m_repeatTimer.setTimerType(Qt::PreciseTimer);
         connect(&m_repeatTimer, &QTimer::timeout, this, [this] {
             m_repeatTimer.setInterval(repeatMs(CFSTR("KeyRepeat"), 2));
-            sendKey(m_lastKey, true, true);
+            for (const auto &e : m_kb.key(m_lastKey, true, true)) postKey(e);
         });
     }
     ~MacTarget() override
@@ -126,13 +107,15 @@ public:
         m_awake = mac::keepAwake("Pontella: another computer is using this Mac");
         m_here = false;
         m_pos = pointerNow();
+        m_scales.clear();
         return true;
     }
     void close() override
     {
         if (m_slots.empty()) return;
         m_repeatTimer.stop();
-        for (const auto c : std::exchange(m_keys, {})) sendKey(c, false);
+        m_keys.clear();
+        for (const auto &e : m_kb.releaseAll()) postKey(e);
         for (const auto c : std::exchange(m_buttons, {})) sendButton(c, false);
         m_slots.clear(); // waits for each capture to stop
         m_awake.reset();
@@ -145,14 +128,20 @@ public:
     void movePointer(int dx, int dy) override
     {
         if (m_slots.empty()) return;
-        // Ours keeps fractions of a point; if the owner moved theirs meanwhile, start from there
-        const CGPoint now = pointerNow();
-        if (std::abs(now.x - m_pos.x) > 1 || std::abs(now.y - m_pos.y) > 1) m_pos = now;
+        // Ours keeps fractions of a point. macOS updates its own position a little late: asking it after each move would
+        // undo the moves still on their way, and the pointer would crawl. Only after a pause, in case the owner moved it
+        if (!m_moved.isValid() || m_moved.elapsed() > 250) m_pos = pointerNow();
         CGDirectDisplayID on = kCGNullDirectDisplay;
         uint32_t count = 0;
         CGGetDisplaysWithPoint(m_pos, 1, &on, &count);
-        const double k = count ? scaleOf(on) : 1;
+        double k = 1;
+        if (count) {
+            auto i = m_scales.find(on);
+            if (i == m_scales.end()) i = m_scales.insert(on, scaleOf(on));
+            k = *i;
+        }
         moveTo({m_pos.x + dx / k, m_pos.y + dy / k}, dx, dy);
+        m_moved.restart();
     }
     void mouseButton(quint16 c, bool pressed) override
     {
@@ -172,15 +161,14 @@ public:
         m_wheelV -= pv;
         m_wheelH -= ph;
         if (!pv && !ph) return;
-        CGEventRef e = CGEventCreateScrollWheelEvent2(m_source, kCGScrollEventUnitPixel, 2, pv, ph, 0);
-        post(e);
+        post(CGEventCreateScrollWheelEvent2(m_source, kCGScrollEventUnitPixel, 2, pv, ph, 0), m_kb.flags());
     }
     void keyEvent(quint16 c, bool pressed) override
     {
         if (m_slots.empty()) return;
         m_keys.removeAll(c);
         if (pressed) m_keys << c;
-        sendKey(c, pressed);
+        for (const auto &e : m_kb.key(c, pressed)) postKey(e);
         // macOS does not auto-repeat keys injected by a program
         static const QList<quint16> noRepeat{29, 97, 42, 54, 56, 100, 125, 126, 58, 69, 70, 99, 119, 113, 163, 164, 165, 166};
         if (pressed && !noRepeat.contains(c)) {
@@ -202,12 +190,20 @@ private:
     struct Slot { CGDirectDisplayID id = kCGNullDirectDisplay; std::unique_ptr<MacVideo> video; };
     Slot *slot(int n) { return n >= 0 && n < int(m_slots.size()) ? m_slots[size_t(n)].get() : nullptr; }
 
-    void post(CGEventRef e)
+    // Marked as ours, so LocalInput doesn't take it for the owner's own hand
+    static void post(CGEventRef e, uint64_t flags)
     {
         if (!e) return;
-        CGEventSetFlags(e, CGEventGetFlags(e) | m_flags);
+        CGEventSetFlags(e, CGEventFlags(flags));
+        CGEventSetIntegerValueField(e, kCGEventSourceUserData, mac::InjectedTag);
         CGEventPost(kCGHIDEventTap, e);
         CFRelease(e);
+    }
+    void postKey(const MacKeyEvent &k)
+    {
+        CGEventRef e = CGEventCreateKeyboardEvent(m_source, CGKeyCode(k.vk), k.down);
+        if (e && k.repeat) CGEventSetIntegerValueField(e, kCGKeyboardEventAutorepeat, 1);
+        post(e, k.flags);
     }
     // Only over the displays being shown: on any other one the pointer would be lost to the peer
     void moveTo(CGPoint q, int dx, int dy)
@@ -223,12 +219,13 @@ private:
         }
         m_pos = {p.x(), p.y()};
         const CGEventType t = m_buttons.contains(272) ? kCGEventLeftMouseDragged : m_buttons.contains(273) ? kCGEventRightMouseDragged : m_buttons.isEmpty() ? kCGEventMouseMoved : kCGEventOtherMouseDragged;
-        CGEventRef e = CGEventCreateMouseEvent(m_source, t, m_pos, kCGMouseButtonLeft);
+        const CGMouseButton b = t == kCGEventRightMouseDragged ? kCGMouseButtonRight : t == kCGEventOtherMouseDragged ? CGMouseButton(m_buttons.first() - 272) : kCGMouseButtonLeft;
+        CGEventRef e = CGEventCreateMouseEvent(m_source, t, m_pos, b);
         if (!e) return;
         // Games and 3D apps read the movement rather than the position
         CGEventSetIntegerValueField(e, kCGMouseEventDeltaX, dx);
         CGEventSetIntegerValueField(e, kCGMouseEventDeltaY, dy);
-        post(e);
+        post(e, m_kb.flags());
     }
     void sendButton(quint16 c, bool pressed)
     {
@@ -249,31 +246,20 @@ private:
             m_clickPos = here;
             m_clickTimer.restart();
         }
-        CGEventRef e = CGEventCreateMouseEvent(m_source, t, pointerNow(), b);
+        // Where our pointer is: macOS's own position may lag behind the last moves
+        if (!m_moved.isValid() || m_moved.elapsed() > 250) m_pos = pointerNow();
+        CGEventRef e = CGEventCreateMouseEvent(m_source, t, m_pos, b);
         if (!e) return;
         CGEventSetIntegerValueField(e, kCGMouseEventClickState, m_clicks);
-        post(e);
+        post(e, m_kb.flags()); // Ctrl+click arrives as Command+click
     }
-    void sendKey(quint16 c, bool pressed, bool repeat = false)
-    {
-        const int vk = macFromEvdev(c);
-        if (vk < 0) return;
-        for (const auto &m : Modifiers) if (m.vk == vk) m_held[vk] = pressed;
-        m_flags = 0;
-        for (const auto &m : Modifiers) if (m_held.value(m.vk)) m_flags |= m.flags;
-        CGEventRef e = CGEventCreateKeyboardEvent(m_source, CGKeyCode(vk), pressed);
-        if (!e) return;
-        CGEventSetFlags(e, keyFlags(vk));
-        if (repeat) CGEventSetIntegerValueField(e, kCGKeyboardEventAutorepeat, 1);
-        post(e);
-    }
-
     CGEventSourceRef m_source = nullptr;
     std::vector<std::unique_ptr<Slot>> m_slots;
     std::shared_ptr<void> m_awake;
     QList<quint16> m_keys, m_buttons;
-    QHash<int, bool> m_held;
-    CGEventFlags m_flags = 0;
+    MacKeyboard m_kb;
+    QHash<CGDirectDisplayID, double> m_scales; // real pixels per point
+    QElapsedTimer m_moved;                     // since our last move
     QTimer m_repeatTimer;
     quint16 m_lastKey = 0, m_clickButton = 0;
     CGPoint m_pos{};

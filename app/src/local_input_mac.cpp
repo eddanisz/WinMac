@@ -1,4 +1,4 @@
-// A listen-only event tap. Input we inject for the peer carries our own process id, so it is told apart from local devices.
+// A listen-only event tap. Input we inject for the peer carries our mark (mac::InjectedTag), so it is told apart from local devices.
 // Needs the Input Monitoring permission; without it, this feature is simply missing.
 #include "local_input.h"
 #include "mac_util.h"
@@ -51,7 +51,7 @@ private:
     {
         auto *self = static_cast<MacLocalInput *>(p);
         if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) CGEventTapEnable(self->m_tap, true);
-        else if (CGEventGetIntegerValueField(e, kCGEventSourceUnixProcessID) != getpid()) self->onEvent(type, e);
+        else if (CGEventGetIntegerValueField(e, kCGEventSourceUserData) != mac::InjectedTag && CGEventGetIntegerValueField(e, kCGEventSourceUnixProcessID) != getpid()) self->onEvent(type, e);
         return e;
     }
     void onEvent(CGEventType type, CGEventRef e)

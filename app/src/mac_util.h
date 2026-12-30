@@ -1,5 +1,6 @@
 #pragma once
 // What the macOS parts share: system permissions and keeping the Mac awake
+#include <cstdint>
 #include <memory>
 
 namespace mac {
@@ -10,6 +11,10 @@ bool canControl(bool ask);
 bool canListen(bool ask);
 // Screen Recording: needed to send what a display shows. macOS usually applies it only after reopening the app
 bool canRecordScreen(bool ask);
+// Put in kCGEventSourceUserData of every event Pontella injects, to tell them from the owner's own ("Pont")
+constexpr int64_t InjectedTag = 0x506f6e74;
+// Grows each time anything is copied, by any app
+long pasteboardChangeCount();
 // While the returned object is held, the Mac won't sleep, nor will its displays
 std::shared_ptr<void> keepAwake(const char *why);
 }

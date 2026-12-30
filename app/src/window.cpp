@@ -863,9 +863,16 @@ void Window::buildConnected()
     h->bodyLayout->addStretch();
     v = boxLayout(m_shortcutBox = new CardBox(&Colors::card, &Colors::borderStrong), QBoxLayout::TopToBottom, 8, {14, 12, 14, 12});
     auto *ft = boxLayout(m_keysBox = new QWidget, QBoxLayout::LeftToRight, 8);
+#ifdef Q_OS_MACOS
+    // A Mac's Command keys stand in for Ctrl (shortcuts_mac.h): laptops have a single Control
+    ft->addWidget(new Keycap(tr("Left Command")));
+    ft->addWidget(new Label("+", 13, true, &Colors::accentText));
+    ft->addWidget(new Keycap(tr("Right Command")));
+#else
     ft->addWidget(new Keycap(tr("Left Ctrl")));
     ft->addWidget(new Label("+", 13, true, &Colors::accentText));
     ft->addWidget(new Keycap(tr("Right Ctrl")));
+#endif
     ft->addStretch();
     v->addWidget(m_keysBox);
     v->addWidget(m_switchHint = new Label({}, 14, true));
@@ -1298,7 +1305,11 @@ void Window::refreshConnected()
     m_shortcutBox->setVisible(n);
     m_keysBox->setVisible(lending);
     m_switchHint->setVisible(lending);
+#ifdef Q_OS_MACOS
+    m_switchHint->setText(tr("Press Left Command and Right Command together to switch computers."));
+#else
     m_switchHint->setText(remote || Capture::supportsBothCtrl() ? tr("Press Left Ctrl and Right Ctrl together to switch computers.") : tr("To come back, press Left Ctrl and Right Ctrl together."));
+#endif
     m_controlLabel->setText(lending ? remote ? tr("Your keyboard and mouse are controlling %1.").arg(peer) : tr("Your keyboard and mouse are controlling this computer.")
         : remote ? tr("The keyboard and mouse of %1 are controlling this computer.").arg(peer) : tr("The keyboard and mouse of %1 are now on their own computer.").arg(peer));
     if (!lending && m_session->localInputActive()) m_controlLabel->setText(tr("You're in control: the other computer can't move anything."));

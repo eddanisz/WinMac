@@ -50,19 +50,35 @@ codesign --force --deep --sign "Pontella Dev" build/Pontella.app
 | Part | macOS API | File |
 |---|---|---|
 | Take over the keyboard and mouse while lending | `CGEventTap` at the HID level | `capture_mac.cpp` |
-| Notice local use while borrowed | listen-only `CGEventTap`; our own events carry our process id | `local_input_mac.cpp` |
+| Notice local use while borrowed | listen-only `CGEventTap`; the events we inject carry our mark | `local_input_mac.cpp` |
 | Capture a display | ScreenCaptureKit, NV12, pointer included, BT.601 limited range as the protocol expects | `video_mac.mm` |
 | Encode | the shared `Encoder`, which picks `h264_videotoolbox` | `encoder.cpp` |
 | Decode the other computer's picture | FFmpeg with VideoToolbox, as elsewhere | `display.cpp` |
-| Inject keyboard and mouse | `CGEventPost`, with modifiers, key repeat and click count tracked by hand | `target_mac.cpp` |
+| Inject keyboard and mouse | `CGEventPost`, with modifiers, key repeat and click count tracked by hand | `target_mac.cpp`, `shortcuts_mac.h` |
+| Clipboard | Qt, and the pasteboard's change count read 3 times a second, since Qt only checks it when Pontella comes to the front | `clipboard.cpp`, `mac_pasteboard.mm` |
 | Key codes | macOS virtual keys ↔ evdev | `keys_mac.h` |
 | Keep awake | `IOPMAssertion` | `mac_util.cpp` |
 
-Command is sent as the Windows key and Option as Alt, so a PC keyboard keeps its shortcuts by name, not by position. Keys a Mac lacks use the ones Apple puts in their place: Help is Insert, F13 Print Screen, F14 Scroll Lock, F15 Pause.
+### Keyboard
+
+A PC keyboard drives a Mac with Windows habits (`shortcuts_mac.h`):
+
+| On the PC keyboard | On the Mac |
+|---|---|
+| Ctrl | Command: Ctrl+C copies, Ctrl+click adds to a selection |
+| Windows key | Control |
+| Alt | Option, which also types the characters AltGr types on a PC |
+| Alt+Tab | Command+Tab, the app switcher |
+| Win+Tab | Mission Control |
+| Ctrl+Win+← / → | the previous or next Space |
+| Win+D | show the desktop |
+
+A Mac lending its keyboard does the reverse: Command is sent as Ctrl and Control as the Windows key. Both **Command** keys switch computers, since a laptop has a single Control.
+
+Keys a Mac lacks use the ones Apple puts in their place: Help is Insert, F13 Print Screen, F14 Scroll Lock, F15 Pause.
 
 ## To check on a real Mac
 
-- The pointer: movement is converted from picture pixels to points by the display's scale.
 - Lending: the borrowed picture is drawn with OpenGL from its own thread, and each display window goes full screen in its own Space. Both are untested on macOS.
 - Fields that ask for a password turn on secure input, which hides keys from event taps: while one is focused, typing stays on the Mac.
 - Caps Lock is sent as one press per change. Media keys arrive as plain keys, so they don't change the system volume yet.

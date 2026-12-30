@@ -60,16 +60,18 @@ struct MacVideo::Impl {
         // In real pixels, for sharp text; even, as H.264 requires
         CGDisplayModeRef mode = CGDisplayCopyDisplayMode(display);
         const size_t w = mode ? CGDisplayModeGetPixelWidth(mode) : size_t(target.width), h = mode ? CGDisplayModeGetPixelHeight(mode) : size_t(target.height);
+        // As often as the display refreshes, up to 120 Hz: frames sooner, and the pointer drawn in them moves sooner
+        const double hz = mode ? CGDisplayModeGetRefreshRate(mode) : 0;
         if (mode) CGDisplayModeRelease(mode);
         SCStreamConfiguration *c = [[SCStreamConfiguration alloc] init];
         c.width = std::min<size_t>(w, 8192) & ~size_t(1);
         c.height = std::min<size_t>(h, 8192) & ~size_t(1);
-        c.minimumFrameInterval = CMTimeMake(1, 60);
+        c.minimumFrameInterval = CMTimeMake(1, int32_t(std::clamp(hz > 0 ? hz : 60.0, 30.0, 120.0)));
         c.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange; // limited-range NV12
         c.colorMatrix = kCVImageBufferYCbCrMatrix_ITU_R_601_4;            // BT.601, as agreed in docs/protocol.md
         c.colorSpaceName = kCGColorSpaceSRGB;
         c.showsCursor = YES;
-        c.queueDepth = 4;
+        c.queueDepth = 3; // the fewest it allows: frames don't wait
         SCContentFilter *filter = [[SCContentFilter alloc] initWithDisplay:target excludingWindows:@[]];
         sink = [[PontellaVideoSink alloc] initWithOwner:me];
         stream = [[SCStream alloc] initWithFilter:filter configuration:c delegate:sink];

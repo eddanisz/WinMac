@@ -1,7 +1,9 @@
 // macOS lending its keyboard and mouse. An event tap sees them before any app does and swallows them while
 // working on the other computer. Needs the Accessibility permission.
+// Command is sent as Ctrl and Control as the Windows key (shortcuts_mac.h), so both Command keys switch computers:
+// every Mac keyboard has two, but a laptop has a single Control.
 #include "capture.h"
-#include "keys_mac.h"
+#include "shortcuts_mac.h"
 #include "mac_util.h"
 #include <QGuiApplication>
 #include <QMutex>
@@ -153,7 +155,7 @@ private:
         const QMutexLocker lock(&m_mu);
         const auto vk = uint16_t(CGEventGetIntegerValueField(e, kCGKeyboardEventKeycode));
         switch (type) {
-        case kCGEventKeyDown: case kCGEventKeyUp: return onKey(macToEvdev(vk), type == kCGEventKeyDown);
+        case kCGEventKeyDown: case kCGEventKeyUp: return onKey(mac_keys::pcKey(vk), type == kCGEventKeyDown);
         case kCGEventFlagsChanged:
             if (vk == 0x39) { // Caps Lock reports whether it is locked, not the key: every change is one press
                 if (!m_remote) return false;
@@ -161,7 +163,7 @@ private:
                 enqueue({Event::Key, 58, 0});
                 return true;
             }
-            return onKey(macToEvdev(vk), modifierDown(vk, CGEventGetFlags(e)));
+            return onKey(mac_keys::pcKey(vk), modifierDown(vk, CGEventGetFlags(e)));
         case kCGEventLeftMouseDown: case kCGEventLeftMouseUp: return onButton(272, type == kCGEventLeftMouseDown);
         case kCGEventRightMouseDown: case kCGEventRightMouseUp: return onButton(273, type == kCGEventRightMouseDown);
         case kCGEventOtherMouseDown: case kCGEventOtherMouseUp: {

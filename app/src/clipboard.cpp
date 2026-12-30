@@ -16,6 +16,9 @@
 #ifdef PONTELLA_KDE
 #include <KSystemClipboard>
 #endif
+#ifdef Q_OS_MACOS
+#include "mac_util.h"
+#endif
 
 static const QString Marker = QStringLiteral("application/x-pontella");
 // What password managers set so entries stay out of clipboard history
@@ -48,6 +51,14 @@ Clipboard::Clipboard(ClipboardBackend *backend, QObject *parent) : QObject(paren
     connect(KSystemClipboard::instance(), &KSystemClipboard::changed, this, [this](QClipboard::Mode m) { if (m == QClipboard::Clipboard) m_debounce.start(); });
 #else
     connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, this, [this] { m_debounce.start(); });
+#endif
+#ifdef Q_OS_MACOS
+    // Qt notices what other apps copy only when Pontella comes to the front: ask macOS a few times a second
+    auto *poll = new QTimer(this);
+    connect(poll, &QTimer::timeout, this, [this, last = mac::pasteboardChangeCount()]() mutable {
+        if (const long n = mac::pasteboardChangeCount(); n != last) { last = n; m_debounce.start(); }
+    });
+    poll->start(300);
 #endif
 }
 

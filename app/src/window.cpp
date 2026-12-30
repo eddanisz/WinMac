@@ -428,7 +428,7 @@ private:
     int m_narrow = -1;
 };
 
-static QString systemLabel(const QString &s) { return s.isEmpty() ? QString() : s == "windows" ? QStringLiteral("Windows") : QStringLiteral("Linux"); }
+static QString systemLabel(const QString &s) { return s.isEmpty() ? QString() : s == "windows" ? QStringLiteral("Windows") : s == "macos" ? QStringLiteral("macOS") : QStringLiteral("Linux"); }
 static QString localSystem() { const auto s = QSysInfo::prettyProductName(); return s.left(s.indexOf(" Version ")); } // "Windows 11 Version 25H2"
 static QString quote(const QString &n) { return Window::tr("“%1”").arg(n); }
 static QString monitorCountText(qsizetype n) { return n == 1 ? Window::tr("1 monitor") : Window::tr("%1 monitors").arg(n); }

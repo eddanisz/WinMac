@@ -186,7 +186,7 @@ bool Network::record(const QByteArray &d, const QHostAddress &from)
 {
     const auto o = QJsonDocument::fromJson(d).object();
     const int p = o["puerto"].toInt();
-    Discovered v{o["id"].toString(), Identity::sanitize(o["nombre"].toString()), o["sistema"].toString() == "windows" ? "windows" : "linux", QHostAddress(from.toIPv4Address()).toString(), quint16(p), QDateTime::currentMSecsSinceEpoch()};
+    Discovered v{o["id"].toString(), Identity::sanitize(o["nombre"].toString()), Identity::knownSystem(o["sistema"].toString()), QHostAddress(from.toIPv4Address()).toString(), quint16(p), QDateTime::currentMSecsSinceEpoch()};
     if (o["pontella"].toInt() < 1 || p < 1 || p > 65535 || v.id.size() != 16 || v.name.isEmpty() || v.id == idOf(m_self->fingerprint())) return false;
     const auto i = m_discovered.constFind(v.id);
     if (i == m_discovered.cend() && m_discovered.size() >= MaxDiscovered) return false;

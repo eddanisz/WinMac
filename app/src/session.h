@@ -100,7 +100,7 @@ private:
     std::unique_ptr<VirtualCamera> m_virtCam;
     std::unique_ptr<Clipboard> m_clipboard;
     std::unique_ptr<FileTransfer> m_files;
-    std::shared_ptr<void> m_awake; // on Linux, keeps the screen awake while alive
+    std::shared_ptr<void> m_awake; // on Linux and macOS, keeps the screen awake while alive
     std::unique_ptr<LocalInput> m_localInput;
     QTimer m_localTimer;
     QSet<quint16> m_heldKeys, m_heldButtons;

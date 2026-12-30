@@ -45,6 +45,7 @@
 #include <QNetworkReply>
 #include "updater.h"
 #include "signature.h"
+#include "keys_mac.h"
 #include <openssl/evp.h>
 #ifdef Q_OS_WIN
 #ifndef NOMINMAX
@@ -1251,6 +1252,22 @@ private Q_SLOTS:
         for (const auto &f : {QPoint(3, 2), QPoint(4, 3), QPoint(-1, -1), QPoint(90, -90)}) at(f.x(), f.y());
     }
 #endif
+    void macKeys()
+    {
+        // Plain tables, so checked everywhere: each key maps back to itself, and what Windows and Linux send has a place on a Mac
+        QSet<int> macs;
+        for (const auto &[m, e] : mac_keys::Table) {
+            QVERIFY2(!macs.contains(m), qPrintable(QString::number(m, 16)));
+            macs << m;
+            QCOMPARE(macToEvdev(m), e);
+            QCOMPARE(macFromEvdev(e), int(m));
+        }
+        for (quint16 c = 1; c <= 88; ++c) if (c != 84 && c != 85) QVERIFY2(macFromEvdev(c) >= 0, qPrintable(QString::number(c)));
+        for (const quint16 c : {96, 97, 98, 99, 100, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 113, 114, 115, 119, 125, 126, 127}) QVERIFY2(macFromEvdev(c) >= 0, qPrintable(QString::number(c)));
+        QCOMPARE(macToEvdev(0x3F), quint16(0)); // Fn stays on the Mac
+        QCOMPARE(macToEvdev(500), quint16(0));
+        QCOMPARE(macFromEvdev(500), -1);
+    }
 #ifdef Q_OS_WIN
     void winKeys()
     {

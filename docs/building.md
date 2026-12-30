@@ -14,6 +14,8 @@ The application lives in [`app/`](../app). `arch/` and `windows/` hold the origi
 
 ## Requirements
 
+For macOS, see [macos.md](macos.md).
+
 | | Linux | Windows |
 |---|---|---|
 | Compiler | GCC or Clang with C++20 | Visual Studio 2022 with C++ |

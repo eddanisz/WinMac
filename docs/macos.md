@@ -82,7 +82,7 @@ Keys a Mac lacks use the ones Apple puts in their place: Help is Insert, F13 Pri
 
 For **Extend** and **Mirror and extend**, Pontella creates displays the size of the other computer's monitors with `CGVirtualDisplay`. macOS has no public API for this; DeskPad and BetterDisplay use the same private one, without a driver. A macOS update could change or remove it: Pontella then says so, and Mirror keeps working.
 
-Where it fits, macOS draws each one at twice the size (HiDPI) and Pontella scales the picture down to the monitor: text is as sharp as on a Retina screen and things keep the size they have on that monitor. That covers 1080p and 1440p monitors. A 4K one is drawn as macOS's own default for 4K, laid out as 2560×1440. Larger ones are drawn as they are.
+Where it fits, macOS draws each one at twice the size (HiDPI: Pontella declares them as dense as a Retina screen, and macOS chooses 2x by itself) and Pontella scales the picture down to the monitor: text is as sharp as on a Retina screen and things keep the size they have on that monitor. That covers 1080p and 1440p monitors. A 4K one is drawn as macOS's own default for 4K, laid out as 2560×1440. Larger ones are drawn as they are. To check, run `system_profiler SPDisplaysDataType` while they are in use: for a 1080p monitor, *Resolution* says 3840 x 2160 and *UI Looks like* 1920 x 1080.
 
 They are placed to the right of this Mac's own displays, aligned with the bottom edge, and laid out among themselves as on the other computer. Move them in System Settings → Displays while they are in use: Pontella remembers where they were for that set of monitors. They disappear when Pontella stops using them.
 
@@ -90,13 +90,13 @@ They are placed to the right of this Mac's own displays, aligned with the bottom
 
 On Apple silicon, VideoToolbox encodes at a constant quality, capped at 80 Mbps per display while the screen changes a lot. When the screen stops, the last frame is sent again so it gets back the detail the cap took away. Intel Macs use 25 Mbps.
 
-To tune it, start Pontella from Terminal:
+To tune it, open Pontella from Terminal with `open`, so it keeps its own permissions (started directly, macOS asks them again for Terminal), and its messages go to a file on the Desktop:
 
 ```bash
-PONTELLA_VIDEO_STATS=1 PONTELLA_QUALITY=0.8 /Applications/Pontella.app/Contents/MacOS/Pontella
+open -a Pontella --env PONTELLA_VIDEO_STATS=1 --env PONTELLA_QUALITY=0.8 --env QT_FORCE_STDERR_LOGGING=1 --stderr ~/Desktop/pontella.log
 ```
 
-`PONTELLA_VIDEO_STATS=1` prints every 5 seconds, for each display, the size sent and the size drawn, frames per second and Mbps. `PONTELLA_QUALITY` goes from 0.3 to 1.0 (0.8 by default): higher is sharper and uses more network.
+`PONTELLA_VIDEO_STATS=1` writes every 5 seconds, for each display, the size sent and the size drawn, frames per second and Mbps. `PONTELLA_QUALITY` goes from 0.3 to 1.0 (0.8 by default): higher is sharper and uses more network.
 
 ### With the lid closed
 

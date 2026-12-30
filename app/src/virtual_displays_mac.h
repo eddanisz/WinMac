@@ -16,8 +16,8 @@ public:
     static std::unique_ptr<MacVirtualDisplays> create(const QList<QSize> &sizes, QString *error);
     ~MacVirtualDisplays(); // and they disappear
     // Where it fits, macOS draws each at twice the size asked (HiDPI) and the capture scales it down to that size: text
-    // as sharp as on a Retina screen, laid out as on the monitor. A 4K one is drawn as 2560x1440 at 2x, as macOS's own
-    // default for 4K. The rest at 1x
+    // as sharp as on a Retina screen, laid out as on the monitor. macOS chooses 2x by itself, from the pixel density.
+    // A 4K one is drawn as 2560x1440 at 2x, as macOS's own default for 4K. The rest at 1x
     struct Plan { QSize points, pixels; };
     static Plan plan(QSize asked)
     {
@@ -32,10 +32,13 @@ public:
     }
     QList<uint32_t> ids() const { return m_ids; } // CGDirectDisplayID, in the order asked
     QList<Plan> plans() const { return m_plans; }
+    // If macOS chose 1x after all, its points would be twice too many: that one again, at 1x. Its id changes
+    bool redoAt1x(int i);
     struct Impl;
 private:
     MacVirtualDisplays();
     QList<uint32_t> m_ids;
     QList<Plan> m_plans;
+    QList<QSize> m_sizes; // as asked
     std::unique_ptr<Impl> d;
 };

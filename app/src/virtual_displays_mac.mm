@@ -40,43 +40,65 @@ struct MacVirtualDisplays::Impl {
 MacVirtualDisplays::MacVirtualDisplays() : d(std::make_unique<Impl>()) {}
 MacVirtualDisplays::~MacVirtualDisplays() = default;
 
-std::unique_ptr<MacVirtualDisplays> MacVirtualDisplays::create(const QList<QSize> &sizes, QString *error)
+// One display, drawn as planned. Null if macOS refuses it
+static id makeDisplay(int i, QSize asked, MacVirtualDisplays::Plan p)
 {
     Class descriptorClass = NSClassFromString(@"CGVirtualDisplayDescriptor"), modeClass = NSClassFromString(@"CGVirtualDisplayMode");
     Class settingsClass = NSClassFromString(@"CGVirtualDisplaySettings"), displayClass = NSClassFromString(@"CGVirtualDisplay");
-    if (!descriptorClass || !modeClass || !settingsClass || !displayClass) {
+    const bool hiDPI = p.pixels != p.points;
+    id<PontellaDisplayDescriptor> desc = [[descriptorClass alloc] init];
+    desc.queue = dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0);
+    desc.name = [NSString stringWithFormat:@"Pontella-%d", i + 1]; // Session leaves out displays named so when mirroring
+    desc.maxPixelsWide = unsigned(p.pixels.width());
+    desc.maxPixelsHigh = unsigned(p.pixels.height());
+    // macOS draws at 2x only what it takes for a dense panel: about 170 to 365 pixels per inch. So 220, as a Retina
+    // screen; at 1x, 110, as a typical monitor
+    const double ppi = hiDPI ? 220 : 110;
+    desc.sizeInMillimeters = CGSizeMake(p.pixels.width() * 25.4 / ppi, p.pixels.height() * 25.4 / ppi);
+    desc.vendorID = 0x506F;
+    // macOS remembers the mode chosen for each model and serial number: apart for 2x, and one per size
+    desc.productID = hiDPI ? 0x6E75 : 0x6E74;
+    desc.serialNum = (unsigned(i + 1) << 28) | (unsigned(asked.width()) << 14) | unsigned(asked.height());
+    desc.terminationHandler = ^(id, id) {};
+    id<PontellaDisplay> display = [[displayClass alloc] initWithDescriptor:desc];
+    id<PontellaDisplaySettings> settings = [[settingsClass alloc] init];
+    // With hiDPI the mode is in points, drawn with twice as many pixels
+    settings.hiDPI = hiDPI ? 1 : 0;
+    settings.modes = @[[[modeClass alloc] initWithWidth:unsigned(p.points.width()) height:unsigned(p.points.height()) refreshRate:60]];
+    if (!display || !display.displayID || ![display applySettings:settings]) return nil;
+    return display;
+}
+
+std::unique_ptr<MacVirtualDisplays> MacVirtualDisplays::create(const QList<QSize> &sizes, QString *error)
+{
+    for (NSString *c in @[@"CGVirtualDisplayDescriptor", @"CGVirtualDisplayMode", @"CGVirtualDisplaySettings", @"CGVirtualDisplay"]) if (!NSClassFromString(c)) {
         *error = QObject::tr("This version of macOS doesn't let Pontella create displays. Choose Mirror.");
         return nullptr;
     }
     std::unique_ptr<MacVirtualDisplays> r(new MacVirtualDisplays);
     for (int i = 0; i < sizes.size(); ++i) {
         const Plan p = plan(sizes[i]);
-        const auto w = unsigned(p.pixels.width()), h = unsigned(p.pixels.height());
-        const bool hiDPI = p.pixels != p.points;
-        id<PontellaDisplayDescriptor> desc = [[descriptorClass alloc] init];
-        desc.queue = dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0);
-        desc.name = [NSString stringWithFormat:@"Pontella-%d", i + 1]; // Session leaves out displays named so when mirroring
-        desc.maxPixelsWide = w;
-        desc.maxPixelsHigh = h;
-        // As the monitor it stands for: a typical 110 dpi one
-        desc.sizeInMillimeters = CGSizeMake(sizes[i].width() * 25.4 / 110, sizes[i].height() * 25.4 / 110);
-        desc.vendorID = 0x506F;
-        desc.productID = 0x6E74;
-        // macOS remembers the mode chosen for each display: one per size, so it doesn't bring back another size's
-        desc.serialNum = (unsigned(i + 1) << 28) | (unsigned(sizes[i].width()) << 14) | unsigned(sizes[i].height());
-        desc.terminationHandler = ^(id, id) {};
-        id<PontellaDisplay> display = [[displayClass alloc] initWithDescriptor:desc];
-        id<PontellaDisplaySettings> settings = [[settingsClass alloc] init];
-        // With hiDPI, each mode is offered at 1x and also at 2x, half as many points: target_mac.cpp picks that one
-        settings.hiDPI = hiDPI ? 1 : 0;
-        settings.modes = @[[[modeClass alloc] initWithWidth:w height:h refreshRate:60]];
-        if (!display || !display.displayID || ![display applySettings:settings]) {
+        id<PontellaDisplay> display = makeDisplay(i, sizes[i], p);
+        if (!display) {
             *error = QObject::tr("macOS did not create the displays.");
             return nullptr; // the ones already made go with r
         }
         [r->d->displays addObject:display];
         r->m_ids << display.displayID;
         r->m_plans << p;
+        r->m_sizes << sizes[i];
     }
     return r;
+}
+
+bool MacVirtualDisplays::redoAt1x(int i)
+{
+    if (i < 0 || i >= m_ids.size()) return false;
+    const Plan p{m_sizes[i], m_sizes[i]};
+    id<PontellaDisplay> display = makeDisplay(i, m_sizes[i], p);
+    if (!display) return false;
+    [d->displays replaceObjectAtIndex:NSUInteger(i) withObject:display]; // and the old one goes
+    m_ids[i] = display.displayID;
+    m_plans[i] = p;
+    return true;
 }

@@ -57,22 +57,6 @@ QList<CGDirectDisplayID> activeDisplays()
     return QList<CGDirectDisplayID>(ids, ids + n);
 }
 QRect rectOf(CGDirectDisplayID id) { return boundsOf(id).toRect(); }
-// The mode of that many points drawn with that many pixels, or null. Retained
-CGDisplayModeRef modeOf(CGDirectDisplayID id, QSize points, QSize pixels)
-{
-    const void *k[] = {kCGDisplayShowDuplicateLowResolutionModes}, *v[] = {kCFBooleanTrue};
-    CFDictionaryRef o = CFDictionaryCreate(nullptr, k, v, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-    CFArrayRef all = CGDisplayCopyAllDisplayModes(id, o);
-    CFRelease(o);
-    CGDisplayModeRef found = nullptr;
-    for (CFIndex i = 0; all && i < CFArrayGetCount(all) && !found; ++i) {
-        auto m = CGDisplayModeRef(CFArrayGetValueAtIndex(all, i));
-        if (int(CGDisplayModeGetWidth(m)) == points.width() && int(CGDisplayModeGetHeight(m)) == points.height()
-            && int(CGDisplayModeGetPixelWidth(m)) == pixels.width() && int(CGDisplayModeGetPixelHeight(m)) == pixels.height()) found = CGDisplayModeRetain(m);
-    }
-    if (all) CFRelease(all);
-    return found;
-}
 CGPoint pointerNow()
 {
     CGEventRef e = CGEventCreate(nullptr);
@@ -256,19 +240,23 @@ private:
             if (++m_attempts > 120) { m_arrangeTimer.stop(); Q_EMIT lost(tr("macOS did not create the displays.")); }
             return;
         }
-        // Drawn at 2x where planned. macOS takes a moment to offer that mode; without it, as it is
-        QList<CGDisplayModeRef> modes;
-        const auto plans = m_virtuals->plans();
+        // macOS chooses 2x from the pixel density; should it choose 1x, the display would have twice the points
+        // planned and things would look half their size: then that one again, at 1x
+        auto plans = m_virtuals->plans();
         for (qsizetype j = 0; j < plans.size(); ++j) {
             const auto id = m_virtuals->ids()[j];
-            CGDisplayModeRef cur = CGDisplayCopyDisplayMode(id);
-            const bool done = plans[j].points == plans[j].pixels || (cur && int(CGDisplayModeGetPixelWidth(cur)) == plans[j].pixels.width() && int(CGDisplayModeGetWidth(cur)) == plans[j].points.width());
-            if (cur) CGDisplayModeRelease(cur);
-            CGDisplayModeRef m = done ? nullptr : modeOf(id, plans[j].points, plans[j].pixels);
-            if (!done && !m && m_attempts < 20) { for (auto x : modes) if (x) CGDisplayModeRelease(x); ++m_attempts; return; }
-            if (!done && !m) qWarning("displays: macOS offers no %dx%d mode drawn at %dx%d", plans[j].points.width(), plans[j].points.height(), plans[j].pixels.width(), plans[j].pixels.height());
-            modes << m;
+            const int w = int(boundsOf(id).width());
+            if (w == plans[j].points.width()) continue;
+            if (plans[j].points != plans[j].pixels && w == plans[j].pixels.width()) {
+                qWarning("displays: macOS drew %u at 1x; creating it again at 1x", id);
+                if (!m_virtuals->redoAt1x(int(j))) { m_arrangeTimer.stop(); Q_EMIT lost(tr("macOS did not create the displays.")); return; }
+                m_slots[size_t(m_mirrorCount + j)]->id = m_virtuals->ids()[j];
+            }
+            if (++m_attempts > 120) { m_arrangeTimer.stop(); Q_EMIT lost(tr("macOS did not create the displays.")); }
+            return; // its mode isn't settled yet
         }
+        for (qsizetype j = 0; j < plans.size(); ++j)
+            qInfo("displays: %u is %dx%d points drawn at %dx%d", m_virtuals->ids()[j], plans[j].points.width(), plans[j].points.height(), plans[j].pixels.width(), plans[j].pixels.height());
         QRect localBounds, peerBounds;
         QList<QRect> allLocal;
         for (const auto id : now) if (!isVirtual(id)) { allLocal << rectOf(id); localBounds |= rectOf(id); }
@@ -288,11 +276,7 @@ private:
         const auto beside = m_mirrorCount ? Layouts::placeBeside(requested, rectOf(m_slots[0]->id), allLocal) : QList<QPoint>();
         const auto saved = m_layouts.get(layoutSig());
         CGDisplayConfigRef c = nullptr;
-        if (CGBeginDisplayConfiguration(&c) != kCGErrorSuccess) { for (auto x : modes) if (x) CGDisplayModeRelease(x); retryArrange(); return; }
-        for (qsizetype j = 0; j < modes.size(); ++j) if (modes[j]) {
-            CGConfigureDisplayWithDisplayMode(c, m_virtuals->ids()[j], modes[j], nullptr);
-            CGDisplayModeRelease(modes[j]);
-        }
+        if (CGBeginDisplayConfiguration(&c) != kCGErrorSuccess) { retryArrange(); return; }
         for (size_t i = size_t(m_mirrorCount); i < m_slots.size(); ++i) {
             const auto &m = requested[qsizetype(i)];
             const auto q = saved[QString::number(i)].toObject();

@@ -3,14 +3,14 @@
 [← Back to building](building.md)
 
 > [!WARNING]
-> Work in progress. The macOS code compiles in CI but has not yet been run on a real Mac.
+> Work in progress. Mirroring has been used on a real Mac; new displays only compile in CI so far.
 
 ## What works so far
 
 | | macOS |
 |---|:---:|
 | Use another computer's monitors, mirroring this Mac's displays | first version |
-| Use them as new displays (Extend, Mirror and extend) | ❌ planned |
+| Use them as new displays (Extend, Mirror and extend) | first version, private API |
 | Lend this Mac's monitors, keyboard and mouse | first version |
 | Clipboard | ✅ through Qt |
 | Speakers, microphone, camera | ❌ planned |
@@ -52,6 +52,7 @@ codesign --force --deep --sign "Pontella Dev" build/Pontella.app
 | Take over the keyboard and mouse while lending | `CGEventTap` at the HID level | `capture_mac.cpp` |
 | Notice local use while borrowed | listen-only `CGEventTap`; the events we inject carry our mark | `local_input_mac.cpp` |
 | Capture a display | ScreenCaptureKit, NV12, pointer included, BT.601 limited range as the protocol expects | `video_mac.mm` |
+| Create displays | `CGVirtualDisplay` (private), arranged with `CGConfigureDisplayOrigin` | `virtual_displays_mac.mm`, `target_mac.cpp` |
 | Encode | the shared `Encoder`, which picks `h264_videotoolbox` | `encoder.cpp` |
 | Decode the other computer's picture | FFmpeg with VideoToolbox, as elsewhere | `display.cpp` |
 | Inject keyboard and mouse | `CGEventPost`, with modifiers, key repeat and click count tracked by hand | `target_mac.cpp`, `shortcuts_mac.h` |
@@ -77,15 +78,31 @@ A Mac lending its keyboard does the reverse: Command is sent as Ctrl and Control
 
 Keys a Mac lacks use the ones Apple puts in their place: Help is Insert, F13 Print Screen, F14 Scroll Lock, F15 Pause.
 
+## New displays
+
+For **Extend** and **Mirror and extend**, Pontella creates displays the size of the other computer's monitors with `CGVirtualDisplay`. macOS has no public API for this; DeskPad and BetterDisplay use the same private one, without a driver. A macOS update could change or remove it: Pontella then says so, and Mirror keeps working.
+
+They are placed to the right of this Mac's own displays, aligned with the bottom edge, and laid out among themselves as on the other computer. Move them in System Settings → Displays while they are in use: Pontella remembers where they were for that set of monitors. They disappear when Pontella stops using them.
+
+### With the lid closed
+
+A Mac laptop sleeps when its lid closes unless an external display, keyboard and power are connected. The displays Pontella creates don't count, so to use it closed with only the other computer's monitors, turn lid sleep off while you need it:
+
+```bash
+sudo pmset -a disablesleep 1
+```
+
+and back on afterwards with `sudo pmset -a disablesleep 0`. Keep it on power and somewhere it can cool down.
+
 ## To check on a real Mac
 
+- New displays: that they come online with the lid closed, and that the pointer and the picture line up on them.
 - Lending: the borrowed picture is drawn with OpenGL from its own thread, and each display window goes full screen in its own Space. Both are untested on macOS.
 - Fields that ask for a password turn on secure input, which hides keys from event taps: while one is focused, typing stays on the Mac.
 - Caps Lock is sent as one press per change. Media keys arrive as plain keys, so they don't change the system volume yet.
 
 ## Next
 
-1. **New displays.** macOS has no public API. `CGVirtualDisplay`, a private one used by DeskPad and BetterDisplay, creates them without a driver, but may change with any macOS update.
-2. **Sound.** Speakers and microphone with Core Audio. The virtual ones need [BlackHole](https://github.com/ExistentialAudio/BlackHole), installed separately as VB-CABLE is on Windows.
-3. **Camera.** The real one with AVFoundation. The virtual one needs a Camera Extension, which must be signed with an Apple Developer ID and notarized.
-4. **Package.** A signed and notarized `.dmg`, and updates.
+1. **Sound.** Speakers and microphone with Core Audio. The virtual ones need [BlackHole](https://github.com/ExistentialAudio/BlackHole), installed separately as VB-CABLE is on Windows.
+2. **Camera.** The real one with AVFoundation. The virtual one needs a Camera Extension, which must be signed with an Apple Developer ID and notarized.
+3. **Package.** A signed and notarized `.dmg`, and updates.

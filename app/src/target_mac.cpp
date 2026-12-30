@@ -1,12 +1,15 @@
-// macOS using another computer's monitors. For now it only mirrors the displays it already has: macOS offers no public way
-// to create new ones (docs/macos.md). Keyboard and mouse are injected as if they came from a device.
+// macOS using another computer's monitors. New ones come from virtual_displays_mac.*; here we arrange them, send their
+// video and the video of mirrored ones, and drive keyboard and mouse as if they came from a device.
 // Needs the Screen Recording and Accessibility permissions.
+#include "layout.h"
 #include "mac_util.h"
 #include "shortcuts_mac.h"
 #include "target.h"
 #include "video_mac.h"
+#include "virtual_displays_mac.h"
 #include <QElapsedTimer>
 #include <QHash>
+#include <QJsonObject>
 #include <QGuiApplication>
 #include <QRectF>
 #include <QScreen>
@@ -46,6 +49,14 @@ double scaleOf(CGDirectDisplayID id)
     CGDisplayModeRelease(m);
     return w > 0 && p > 0 ? w / p : 1;
 }
+QList<CGDirectDisplayID> activeDisplays()
+{
+    CGDirectDisplayID ids[32];
+    uint32_t n = 0;
+    if (CGGetActiveDisplayList(32, ids, &n) != kCGErrorSuccess) return {};
+    return QList<CGDirectDisplayID>(ids, ids + n);
+}
+QRect rectOf(CGDirectDisplayID id) { return boundsOf(id).toRect(); }
 CGPoint pointerNow()
 {
     CGEventRef e = CGEventCreate(nullptr);
@@ -67,8 +78,10 @@ int repeatMs(CFStringRef key, int fallback)
 class MacTarget : public Target
 {
 public:
-    MacTarget()
+    explicit MacTarget(const QString &dir) : m_layouts(dir)
     {
+        m_arrangeTimer.setInterval(250);
+        connect(&m_arrangeTimer, &QTimer::timeout, this, [this] { arrange(); });
         m_source = CGEventSourceCreate(kCGEventSourceStateHIDSystemState);
         if (m_source) CGEventSourceSetLocalEventsSuppressionInterval(m_source, 0); // the owner's own mouse keeps working meanwhile
         m_repeatTimer.setTimerType(Qt::PreciseTimer);
@@ -87,47 +100,57 @@ public:
     bool open(const QList<Monitor> &l, QString *error) override
     {
         close();
-        for (const auto &m : l) if (m.name.isEmpty()) { *error = tr("This Mac can't create new displays yet. Choose Mirror."); return false; }
         const bool record = mac::canRecordScreen(true), control = mac::canControl(true); // both, so macOS asks for both at once
         if (!record || !control) {
             *error = tr("Pontella needs the Screen Recording and Accessibility permissions. Allow them in System Settings, Privacy & Security, then open Pontella again.");
             return false;
         }
+        // Mirrors go first (Session sends them so); the rest are created
+        QList<QSize> sizes;
         for (const auto &m : l) {
-            const auto id = displayNamed(m.name);
-            if (id == kCGNullDirectDisplay) { *error = tr("The screen being mirrored was disconnected."); close(); return false; }
-            const int n = int(m_slots.size());
             auto s = std::make_unique<Slot>();
-            s->id = id;
-            s->video = std::make_unique<MacVideo>(id,
-                [this, n](bool k, const QByteArray &d) { QMetaObject::invokeMethod(this, [this, n, k, d] { Q_EMIT packet(n, k, d); }, Qt::QueuedConnection); },
-                [this](const QString &why) { QMetaObject::invokeMethod(this, [this, why] { Q_EMIT lost(why); }, Qt::QueuedConnection); });
+            s->mon = m;
+            if (m.name.isEmpty()) sizes << QSize(m.w, m.h);
+            else if ((s->id = displayNamed(m.name)) == kCGNullDirectDisplay) { *error = tr("The screen being mirrored was disconnected."); m_slots.clear(); return false; }
             m_slots.push_back(std::move(s));
+        }
+        m_mirrorCount = l.size() - sizes.size();
+        if (!sizes.isEmpty()) {
+            m_virtuals = MacVirtualDisplays::create(sizes, error);
+            if (!m_virtuals) { m_slots.clear(); return false; }
+            for (qsizetype i = 0; i < sizes.size(); ++i) m_slots[size_t(m_mirrorCount + i)]->id = m_virtuals->ids()[i];
         }
         m_awake = mac::keepAwake("Pontella: another computer is using this Mac");
         m_here = false;
         m_pos = pointerNow();
         m_scales.clear();
+        m_arranged = false;
+        m_attempts = 0;
+        m_arrangeTimer.start();
         return true;
     }
     void close() override
     {
         if (m_slots.empty()) return;
+        if (std::exchange(m_here, false)) centerPointer(); // to a display that stays
+        saveLayout();
+        m_arrangeTimer.stop();
         m_repeatTimer.stop();
         m_keys.clear();
         for (const auto &e : m_kb.releaseAll()) postKey(e);
         for (const auto c : std::exchange(m_buttons, {})) sendButton(c, false);
         m_slots.clear(); // waits for each capture to stop
+        m_virtuals.reset();
         m_awake.reset();
         m_here = false;
     }
-    void startVideo(int n) override { if (auto *p = slot(n)) p->video->setActive(true); }
-    void stopVideo(int n) override { if (auto *p = slot(n)) p->video->setActive(false); }
-    void setPaused(int n, bool on) override { if (auto *p = slot(n)) p->video->setPaused(on); }
+    void startVideo(int n) override { if (auto *p = slot(n)) { p->active = true; if (p->video) p->video->setActive(true); } }
+    void stopVideo(int n) override { if (auto *p = slot(n)) { p->active = false; if (p->video) p->video->setActive(false); } }
+    void setPaused(int n, bool on) override { if (auto *p = slot(n); p && p->video) p->video->setPaused(on); }
 
     void movePointer(int dx, int dy) override
     {
-        if (m_slots.empty()) return;
+        if (!m_arranged) return;
         // Ours keeps fractions of a point. macOS updates its own position a little late: asking it after each move would
         // undo the moves still on their way, and the pointer would crawl. Only after a pause, in case the owner moved it
         if (!m_moved.isValid() || m_moved.elapsed() > 250) m_pos = pointerNow();
@@ -181,14 +204,82 @@ public:
         if (m_slots.empty() || m_here == here) return;
         m_here = here;
         if (!here) m_repeatTimer.stop();
-        // On arrival, and on leaving, to the middle of the first one shown
-        const QPointF c = boundsOf(m_slots[0]->id).center();
-        moveTo({c.x(), c.y()}, 0, 0);
+        centerPointer();
     }
 
 private:
-    struct Slot { CGDirectDisplayID id = kCGNullDirectDisplay; std::unique_ptr<MacVideo> video; };
+    struct Slot { Monitor mon; CGDirectDisplayID id = kCGNullDirectDisplay; std::unique_ptr<MacVideo> video; bool active = false; };
     Slot *slot(int n) { return n >= 0 && n < int(m_slots.size()) ? m_slots[size_t(n)].get() : nullptr; }
+    QString layoutSig() const { QList<Monitor> l; for (const auto &p : m_slots) l << p->mon; return Layouts::signature(l); }
+    bool isVirtual(CGDirectDisplayID id) const { return m_virtuals && m_virtuals->ids().contains(id); }
+
+    // On arrival, to the middle of the peer's first monitor; on leaving, to a local one where it's visible
+    void centerPointer()
+    {
+        if (!m_arranged) return;
+        const QPointF c = boundsOf(m_here || m_mirrorCount ? m_slots[0]->id : CGMainDisplayID()).center();
+        m_pos = {c.x(), c.y()};
+        moveTo(m_pos, 0, 0);
+    }
+
+    // As arranged on the desk, to the right of local ones aligned with the bottom edge; or where the user left them.
+    // macOS positions displays in points; these are shown one to one, so points are pixels
+    void arrange()
+    {
+        if (!m_virtuals) { onArranged(); return; }
+        const auto now = activeDisplays();
+        for (const auto id : m_virtuals->ids()) if (!now.contains(id)) {
+            if (++m_attempts > 120) { m_arrangeTimer.stop(); Q_EMIT lost(tr("macOS did not create the displays.")); }
+            return;
+        }
+        QRect localBounds, peerBounds;
+        QList<QRect> allLocal;
+        for (const auto id : now) if (!isVirtual(id)) { allLocal << rectOf(id); localBounds |= rectOf(id); }
+        QList<Monitor> requested;
+        for (const auto &p : m_slots) { peerBounds |= QRect(p->mon.x, p->mon.y, p->mon.w, p->mon.h); requested << p->mon; }
+        const auto beside = m_mirrorCount ? Layouts::placeBeside(requested, rectOf(m_slots[0]->id), allLocal) : QList<QPoint>();
+        const auto saved = m_layouts.get(layoutSig());
+        CGDisplayConfigRef c = nullptr;
+        if (CGBeginDisplayConfiguration(&c) != kCGErrorSuccess) { retryArrange(); return; }
+        for (size_t i = size_t(m_mirrorCount); i < m_slots.size(); ++i) {
+            const auto &m = m_slots[i]->mon;
+            const auto q = saved[QString::number(i)].toObject();
+            // With the lid closed there may be none of this Mac's own: then as the peer has them
+            const QPoint p = !q.isEmpty() ? QPoint(q["x"].toInt(), q["y"].toInt())
+                : m_mirrorCount ? beside[qsizetype(i) - m_mirrorCount]
+                : localBounds.isEmpty() ? QPoint(m.x - peerBounds.left(), m.y - peerBounds.top())
+                : QPoint(localBounds.right() + 1 + m.x - peerBounds.left(), localBounds.bottom() + 1 - m_slots[0]->mon.h + m.y);
+            CGConfigureDisplayOrigin(c, m_slots[i]->id, p.x(), p.y());
+        }
+        if (CGCompleteDisplayConfiguration(c, kCGConfigureForSession) != kCGErrorSuccess) { retryArrange(); return; }
+        onArranged();
+    }
+    void retryArrange() { if (++m_attempts > 120) { m_arrangeTimer.stop(); Q_EMIT lost(tr("macOS won't let the displays be arranged.")); } }
+    void onArranged()
+    {
+        m_arrangeTimer.stop();
+        m_arranged = true;
+        m_scales.clear();
+        for (size_t i = 0; i < m_slots.size(); ++i) {
+            auto &p = *m_slots[i];
+            p.video = std::make_unique<MacVideo>(p.id,
+                [this, n = int(i)](bool k, const QByteArray &d) { QMetaObject::invokeMethod(this, [this, n, k, d] { Q_EMIT packet(n, k, d); }, Qt::QueuedConnection); },
+                [this](const QString &why) { QMetaObject::invokeMethod(this, [this, why] { Q_EMIT lost(why); }, Qt::QueuedConnection); });
+            if (p.active) p.video->setActive(true);
+        }
+        centerPointer();
+    }
+    void saveLayout()
+    {
+        if (!std::exchange(m_arranged, false) || !m_virtuals) return;
+        QJsonObject o;
+        const auto now = activeDisplays();
+        for (size_t i = size_t(m_mirrorCount); i < m_slots.size(); ++i) if (now.contains(m_slots[i]->id)) {
+            const auto r = rectOf(m_slots[i]->id);
+            o[QString::number(i)] = QJsonObject{{"x", r.x()}, {"y", r.y()}};
+        }
+        if (o.size() == qsizetype(m_slots.size()) - m_mirrorCount) m_layouts.save(layoutSig(), o);
+    }
 
     // Marked as ours, so LocalInput doesn't take it for the owner's own hand
     static void post(CGEventRef e, uint64_t flags)
@@ -205,11 +296,14 @@ private:
         if (e && k.repeat) CGEventSetIntegerValueField(e, kCGKeyboardEventAutorepeat, 1);
         post(e, k.flags);
     }
-    // Only over the displays being shown: on any other one the pointer would be lost to the peer
+    // When mirroring, only over the displays being shown: on any other one the pointer would be lost to the peer.
+    // Otherwise over all of them, as the owner's own mouse
     void moveTo(CGPoint q, int dx, int dy)
     {
         QList<QRectF> shown;
-        for (const auto &s : m_slots) shown << boundsOf(s->id);
+        if (m_mirrorCount) for (const auto &s : m_slots) shown << boundsOf(s->id);
+        else for (const auto id : activeDisplays()) shown << boundsOf(id);
+        if (shown.isEmpty()) return;
         const QPointF to(q.x, q.y), from(m_pos.x, m_pos.y);
         const auto inside = [&](const QRectF &r, QPointF p) { return QPointF(std::clamp(p.x(), r.left(), r.right() - 1), std::clamp(p.y(), r.top(), r.bottom() - 1)); };
         QPointF p = to;
@@ -253,23 +347,27 @@ private:
         CGEventSetIntegerValueField(e, kCGMouseEventClickState, m_clicks);
         post(e, m_kb.flags()); // Ctrl+click arrives as Command+click
     }
+    const Layouts m_layouts;
     CGEventSourceRef m_source = nullptr;
+    std::unique_ptr<MacVirtualDisplays> m_virtuals;
     std::vector<std::unique_ptr<Slot>> m_slots;
     std::shared_ptr<void> m_awake;
     QList<quint16> m_keys, m_buttons;
     MacKeyboard m_kb;
     QHash<CGDirectDisplayID, double> m_scales; // real pixels per point
     QElapsedTimer m_moved;                     // since our last move
-    QTimer m_repeatTimer;
+    QTimer m_arrangeTimer, m_repeatTimer;
+    qsizetype m_mirrorCount = 0; // how many are mirrors; they go first
+    int m_attempts = 0;
     quint16 m_lastKey = 0, m_clickButton = 0;
     CGPoint m_pos{};
     double m_wheelV = 0, m_wheelH = 0;
     QElapsedTimer m_clickTimer;
     QPointF m_clickPos;
     int64_t m_clicks = 1;
-    bool m_here = false;
+    bool m_here = false, m_arranged = false;
 };
 }
 
 bool Target::available() { return true; }
-std::unique_ptr<Target> Target::create(const QString &) { return std::make_unique<MacTarget>(); }
+std::unique_ptr<Target> Target::create(const QString &dir) { return std::make_unique<MacTarget>(dir); }

@@ -62,8 +62,6 @@ jobs:
           cmake -S app -B build -G Ninja -DCMAKE_PREFIX_PATH="$(brew --prefix qt)" -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"
           ninja -C build
       - name: Test
-        # macOS support is new: report the results without blocking pull requests until they pass
-        continue-on-error: true
         run: bash app/tests/run_all.sh build/tests 3
 
   windows:

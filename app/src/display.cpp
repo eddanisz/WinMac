@@ -44,6 +44,8 @@ Decoder::Decoder(bool tryHardware) : d(new Impl)
     if (!k) return;
 #ifdef Q_OS_WIN
     constexpr auto hwType = AV_HWDEVICE_TYPE_D3D11VA;
+#elif defined(Q_OS_MACOS)
+    constexpr auto hwType = AV_HWDEVICE_TYPE_VIDEOTOOLBOX;
 #else
     constexpr auto hwType = AV_HWDEVICE_TYPE_VAAPI;
 #endif

@@ -26,6 +26,8 @@ QString Identity::system()
 {
 #ifdef Q_OS_WIN
     return QStringLiteral("windows");
+#elif defined(Q_OS_MACOS)
+    return QStringLiteral("macos");
 #else
     return QStringLiteral("linux");
 #endif

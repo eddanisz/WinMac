@@ -49,11 +49,13 @@ Encoder::Encoder(int w, int h, int fps, int bitrate, const QString &only) : d(ne
 Encoder::Encoder(int w, int h, Screen, const QString &only) : d(new Impl)
 {
     av_log_set_level(AV_LOG_FATAL); // lacking that GPU is normal, and libx264 logs everything
-    for (const char *n : {"h264_vaapi", "h264_nvenc", "h264_amf", "h264_qsv", "h264_mf", "libx264", "libopenh264"}) {
+    for (const char *n : {"h264_videotoolbox", "h264_vaapi", "h264_nvenc", "h264_amf", "h264_qsv", "h264_mf", "libx264", "libopenh264"}) {
         const AVCodec *k = avcodec_find_encoder_by_name(n);
         if (!k || (!only.isEmpty() && only != QLatin1String(n))) continue;
 #ifdef Q_OS_WIN
         if (!qstrcmp(n, "h264_vaapi")) continue;
+#elif defined(Q_OS_MACOS)
+        if (QByteArrayView(n).startsWith("h264_") && qstrcmp(n, "h264_videotoolbox")) continue;
 #else
         if (QByteArrayView(n).startsWith("h264_") && qstrcmp(n, "h264_vaapi")) continue;
 #endif
@@ -93,6 +95,9 @@ Encoder::Encoder(int w, int h, Screen, const QString &only) : d(new Impl)
             for (const auto &[k2, v] : {std::pair("preset", "p2"), {"tune", "ull"}, {"rc", "constqp"}, {"qp", "22"}, {"delay", "0"}, {"zerolatency", "1"}, {"forced-idr", "1"}}) av_dict_set(&o, k2, v, 0);
         } else if (!qstrcmp(n, "h264_amf")) {
             for (const auto &[k2, v] : {std::pair("usage", "ultralowlatency"), {"quality", "speed"}, {"rc", "cqp"}, {"qp_i", "22"}, {"qp_p", "22"}, {"forced_idr", "1"}}) av_dict_set(&o, k2, v, 0);
+        } else if (!qstrcmp(n, "h264_videotoolbox")) {
+            c->bit_rate = 25000000;
+            for (const auto &[k2, v] : {std::pair("realtime", "1"), {"prio_speed", "1"}, {"allow_sw", "0"}, {"profile", "high"}}) av_dict_set(&o, k2, v, 0);
         } else if (!qstrcmp(n, "h264_qsv")) {
             c->global_quality = 22;
             for (const auto &[k2, v] : {std::pair("preset", "veryfast"), {"async_depth", "1"}, {"forced_idr", "1"}, {"look_ahead", "0"}}) av_dict_set(&o, k2, v, 0);

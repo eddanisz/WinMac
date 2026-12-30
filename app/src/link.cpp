@@ -168,7 +168,7 @@ void Link::onGreeting(const QJsonObject &o)
     }
     m_peer.name = Identity::sanitize(o["nombre"].toString());
     if (m_peer.name.isEmpty()) m_peer.name = tr("Unnamed computer");
-    m_peer.system = o["sistema"].toString() == "windows" ? "windows" : "linux";
+    m_peer.system = Identity::knownSystem(o["sistema"].toString());
     if (const int p = o["puerto"].toInt(); m_incoming && p > 0 && p < 65536) m_peer.port = quint16(p);
     const Peer *known = m_self->peer(m_peer.fingerprint);
     if (m_incoming) {

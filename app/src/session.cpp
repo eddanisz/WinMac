@@ -8,6 +8,9 @@
 #ifdef Q_OS_LINUX
 #include "target_linux.h"
 #endif
+#ifdef Q_OS_MACOS
+#include "mac_util.h"
+#endif
 #include <QtEndian>
 #ifdef Q_OS_WIN
 #ifndef NOMINMAX
@@ -142,6 +145,8 @@ void Session::startLending()
     SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED);
 #elif defined(Q_OS_LINUX)
     m_awake = AwakeGuard::keep();
+#elif defined(Q_OS_MACOS)
+    m_awake = mac::keepAwake("Pontella: the monitors are on loan");
 #endif
     m_link->sendSession('d', QJsonDocument(Monitor::toJson(m_mons)).toJson(QJsonDocument::Compact));
     // When mirroring, the peer first says how many monitors it will show and at what size

@@ -45,6 +45,7 @@
 #include <QNetworkReply>
 #include "updater.h"
 #include "signature.h"
+#include "shortcuts_mac.h"
 #include <openssl/evp.h>
 #ifdef Q_OS_WIN
 #ifndef NOMINMAX
@@ -1251,6 +1252,92 @@ private Q_SLOTS:
         for (const auto &f : {QPoint(3, 2), QPoint(4, 3), QPoint(-1, -1), QPoint(90, -90)}) at(f.x(), f.y());
     }
 #endif
+    void macKeys()
+    {
+        // Plain tables, so checked everywhere: each key maps back to itself, and what Windows and Linux send has a place on a Mac
+        QSet<int> macs;
+        for (const auto &[m, e] : mac_keys::Table) {
+            QVERIFY2(!macs.contains(m), qPrintable(QString::number(m, 16)));
+            macs << m;
+            QCOMPARE(macToEvdev(m), e);
+            QCOMPARE(macFromEvdev(e), int(m));
+        }
+        for (quint16 c = 1; c <= 88; ++c) if (c != 84 && c != 85) QVERIFY2(macFromEvdev(c) >= 0, qPrintable(QString::number(c)));
+        for (const quint16 c : {96, 97, 98, 99, 100, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 113, 114, 115, 119, 125, 126, 127}) QVERIFY2(macFromEvdev(c) >= 0, qPrintable(QString::number(c)));
+        QCOMPARE(macToEvdev(0x3F), quint16(0)); // Fn stays on the Mac
+        QCOMPARE(macToEvdev(500), quint16(0));
+        QCOMPARE(macFromEvdev(500), -1);
+    }
+    void macShortcuts()
+    {
+        // A PC keyboard on a Mac, with Windows habits. Plain C++, so checked everywhere
+        using namespace mac_keys;
+        const auto is = [](const std::vector<MacKeyEvent> &l, std::initializer_list<std::pair<int, bool>> want) {
+            if (l.size() != want.size()) return false;
+            size_t i = 0;
+            for (const auto &[vk, down] : want) { if (l[i].vk != vk || l[i].down != down) return false; ++i; }
+            return true;
+        };
+        {
+            MacKeyboard k; // Ctrl+C is Command+C, and Ctrl+click is Command+click
+            QVERIFY(is(k.key(29, true), {{0x37, true}}));
+            const auto c = k.key(46, true);
+            QVERIFY(is(c, {{0x08, true}}) && (c[0].flags & Command) && !(c[0].flags & AnyControl));
+            QVERIFY(k.flags() & Command);
+            k.key(46, false);
+            const auto up = k.key(29, false);
+            QVERIFY(is(up, {{0x37, false}}) && !(up[0].flags & AnyCommand));
+            QCOMPARE(k.flags(), uint64_t(0));
+        }
+        {
+            MacKeyboard k; // Alt+Tab opens the app switcher with Command held; Option is let go first
+            QVERIFY(is(k.key(56, true), {{0x3A, true}}));
+            const auto t = k.key(15, true);
+            QVERIFY(is(t, {{0x3A, false}, {0x37, true}, {0x30, true}}) && (t[2].flags & Command) && !(t[2].flags & AnyOption));
+            k.key(15, false);
+            k.key(42, true);
+            const auto back = k.key(15, true); // Shift goes backwards
+            QVERIFY(is(back, {{0x30, true}}) && (back[0].flags & Shift) && (back[0].flags & Command));
+            k.key(15, false);
+            k.key(42, false);
+            QVERIFY(is(k.key(56, false), {{0x37, false}})); // letting go of Alt picks the app
+            QCOMPARE(k.flags(), uint64_t(0));
+            QVERIFY(is(k.key(56, true), {{0x3A, true}})); // and Alt is Option again
+        }
+        {
+            MacKeyboard k; // Win+Tab: Mission Control
+            k.key(125, true);
+            const auto t = k.key(15, true);
+            QVERIFY(is(t, {{0x7E, true}}) && (t[0].flags & Control));
+            QVERIFY(is(k.key(15, false), {{0x7E, false}}));
+        }
+        {
+            MacKeyboard k; // Ctrl+Win+Right: next Space, with Control alone
+            k.key(29, true);
+            k.key(125, true);
+            const auto r = k.key(106, true);
+            QVERIFY(is(r, {{0x7C, true}}) && (r[0].flags & Control) && !(r[0].flags & AnyCommand));
+        }
+        {
+            MacKeyboard k; // Win+D: F11, the Mac's show desktop
+            k.key(125, true);
+            const auto d = k.key(32, true);
+            QVERIFY(is(d, {{0x67, true}}) && !(d[0].flags & AnyControl));
+        }
+        {
+            MacKeyboard k; // repeats, keys a Mac lacks, and letting go of everything
+            k.key(29, true);
+            k.key(30, true);
+            const auto r = k.key(30, true, true);
+            QVERIFY(is(r, {{0x00, true}}) && r[0].repeat);
+            QVERIFY(k.key(29, true, true).empty());
+            QVERIFY(k.key(250, true).empty() && k.key(250, false).empty());
+            QVERIFY(is(k.releaseAll(), {{0x00, false}, {0x37, false}}));
+            QCOMPARE(k.flags(), uint64_t(0));
+        }
+        // And back, for a Mac lending its keyboard
+        QVERIFY(pcKey(0x37) == 29 && pcKey(0x36) == 97 && pcKey(0x3B) == 125 && pcKey(0x3E) == 126 && pcKey(0x3A) == 56 && pcKey(0x08) == 46);
+    }
 #ifdef Q_OS_WIN
     void winKeys()
     {

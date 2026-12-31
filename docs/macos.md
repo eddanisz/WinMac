@@ -53,7 +53,7 @@ codesign --force --deep --sign "Pontella Dev" build/Pontella.app
 | Notice local use while borrowed | listen-only `CGEventTap`; the events we inject carry our mark | `local_input_mac.cpp` |
 | Capture a display | ScreenCaptureKit, NV12, pointer included, BT.601 limited range as the protocol expects | `video_mac.mm` |
 | Create displays | `CGVirtualDisplay` (private), arranged with `CGConfigureDisplayOrigin` | `virtual_displays_mac.mm`, `target_mac.cpp` |
-| Encode | the shared `Encoder`, which picks `h264_videotoolbox` | `encoder.cpp` |
+| Encode | VideoToolbox in low-latency mode, straight from the captured frame; the shared `Encoder` (FFmpeg) as fallback | `video_mac.mm`, `encoder.cpp` |
 | Decode the other computer's picture | FFmpeg with VideoToolbox, as elsewhere | `display.cpp` |
 | Inject keyboard and mouse | `CGEventPost`, with modifiers, key repeat and click count tracked by hand | `target_mac.cpp`, `shortcuts_mac.h` |
 | Clipboard | Qt, and the pasteboard's change count read 3 times a second, since Qt only checks it when Pontella comes to the front | `clipboard.cpp`, `mac_pasteboard.mm` |
@@ -82,7 +82,30 @@ Keys a Mac lacks use the ones Apple puts in their place: Help is Insert, F13 Pri
 
 For **Extend** and **Mirror and extend**, Pontella creates displays the size of the other computer's monitors with `CGVirtualDisplay`. macOS has no public API for this; DeskPad and BetterDisplay use the same private one, without a driver. A macOS update could change or remove it: Pontella then says so, and Mirror keeps working.
 
+Where it fits, macOS draws each one at twice the size (HiDPI: Pontella declares them as dense as a Retina screen, and macOS chooses 2x by itself) and Pontella scales the picture down to the monitor: text is as sharp as on a Retina screen and things keep the size they have on that monitor. That covers 1080p and 1440p monitors. A 4K one is drawn as macOS's own default for 4K, laid out as 2560×1440. Larger ones are drawn as they are. To check, run `system_profiler SPDisplaysDataType` while they are in use: for a 1080p monitor, *Resolution* says 3840 x 2160 and *UI Looks like* 1920 x 1080.
+
 They are placed to the right of this Mac's own displays, aligned with the bottom edge, and laid out among themselves as on the other computer. Move them in System Settings → Displays while they are in use: Pontella remembers where they were for that set of monitors. They disappear when Pontella stops using them.
+
+### Picture quality
+
+Pontella hands each captured frame to VideoToolbox as it is, with no copy, in its low-latency mode, and sends it the moment it is encoded. (Through FFmpeg, each frame only came out when the next one went in: a frame late, and the last one before the screen stopped, a quarter of a second late.) Quality is held by capping the quantizer at 25, with 40 Mbps per display as the target; the local network has room to spare. When the screen stops, the last frame is encoded again, to win back any detail lost while it moved. If VideoToolbox can't work this way, as on some Intel Macs, Pontella falls back to FFmpeg: constant quality 0.95 on Apple silicon, 25 Mbps on Intel.
+
+To measure or tune it, open Pontella from Terminal with `open`, so it keeps its own permissions (started directly, macOS asks them again for Terminal), and its messages go to a file on the Desktop:
+
+```bash
+open -a Pontella --env PONTELLA_VIDEO_STATS=1 --env QT_FORCE_STDERR_LOGGING=1 --stderr ~/Desktop/pontella.log
+```
+
+Add `--env NAME=value` for any of these:
+
+| Variable | What it does |
+|---|---|
+| `PONTELLA_VIDEO_STATS=1` | Every 5 seconds, for each display: size sent and size drawn, encoder, frames per second, Mbps, and how long encoding takes (average and worst) |
+| `PONTELLA_MAXQP` | Quantizer cap, 10 to 51 (25 by default): lower is sharper and uses more network |
+| `PONTELLA_MBPS` | Target Mbps per display, 5 to 200 (40 by default) |
+| `PONTELLA_HIDPI=0` | Draws the new displays at 1x, to compare what 2x costs |
+| `PONTELLA_ENCODER=ffmpeg` | Encodes through FFmpeg as before, to compare |
+| `PONTELLA_QUALITY` | FFmpeg only: constant quality, 0.3 to 1.0 (0.95 by default) |
 
 ### With the lid closed
 

@@ -115,9 +115,9 @@ jobs:
           Invoke-WebRequest https://jrsoftware.org/download.php/is.exe -OutFile is.exe
           $sig = Get-AuthenticodeSignature is.exe
           $v = (Get-Item is.exe).VersionInfo.ProductVersion
-          "Inno Setup $v, signed by: $($sig.SignerCertificate.Subject)"
+          "Inno Setup ${v}, signed by: $($sig.SignerCertificate.Subject)"
           if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Jordan Russell') { throw "Not signed by Inno Setup's author: $($sig.Status)" }
-          if ([int]($v -split '\.')[0] -lt 7) { throw "Inno Setup $v: 7.0.2 or later is needed" }
+          if ([int]($v -split '\.')[0] -lt 7) { throw "Inno Setup ${v}: 7.0.2 or later is needed" }
           Start-Process .\is.exe -Wait -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', ('/DIR="' + $env:ProgramFiles + '\Inno Setup 7"')
       - name: Installer
         shell: cmd

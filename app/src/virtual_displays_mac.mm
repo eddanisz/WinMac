@@ -77,7 +77,8 @@ std::unique_ptr<MacVirtualDisplays> MacVirtualDisplays::create(const QList<QSize
     }
     std::unique_ptr<MacVirtualDisplays> r(new MacVirtualDisplays);
     for (int i = 0; i < sizes.size(); ++i) {
-        const Plan p = plan(sizes[i]);
+        // PONTELLA_HIDPI=0: at 1x, to compare what drawing at 2x costs
+        const Plan p = qEnvironmentVariable("PONTELLA_HIDPI") == QLatin1String("0") ? Plan{sizes[i], sizes[i]} : plan(sizes[i]);
         id<PontellaDisplay> display = makeDisplay(i, sizes[i], p);
         if (!display) {
             *error = QObject::tr("macOS did not create the displays.");

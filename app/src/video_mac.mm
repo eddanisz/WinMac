@@ -1,6 +1,6 @@
 // ScreenCaptureKit hands over NV12 frames, pointer included, only when something changed. They go to the shared Encoder,
 // which picks VideoToolbox when available. Everything here runs on one serial queue. Compiled with ARC.
-// PONTELLA_VIDEO_STATS=1 logs size, frame rate and bitrate every 5 seconds
+// PONTELLA_VIDEO_STATS=1 logs size, frame rate, bitrate and timings every 5 seconds
 #include "video_mac.h"
 #include "encoder.h"
 #include <QElapsedTimer>
@@ -9,6 +9,7 @@
 #import <CoreVideo/CoreVideo.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #include <algorithm>
+#include <mach/mach_time.h>
 #include <utility>
 
 @interface PontellaVideoSink : NSObject <SCStreamOutput, SCStreamDelegate>
@@ -29,7 +30,8 @@ struct MacVideo::Impl {
     quint64 generation = 0; // frames received, to know whether the screen has been still
     const bool stats = qEnvironmentVariableIntValue("PONTELLA_VIDEO_STATS");
     QElapsedTimer statsTimer;
-    qint64 statsBytes = 0, statsFrames = 0, statsKeys = 0;
+    qint64 statsBytes = 0, statsFrames = 0, statsKeys = 0, statsCaptured = 0;
+    double captureSum = 0, captureMax = 0, encodeSum = 0, encodeMax = 0; // ms
     int srcW = 0, srcH = 0;
     bool active = false, paused = false, keyframe = false, starting = false, closing = false;
 
@@ -78,7 +80,8 @@ struct MacVideo::Impl {
         SCStreamConfiguration *c = [[SCStreamConfiguration alloc] init];
         c.width = std::min<size_t>(w, 8192) & ~size_t(1);
         c.height = std::min<size_t>(h, 8192) & ~size_t(1);
-        c.minimumFrameInterval = CMTimeMake(1, int32_t(std::clamp(hz > 0 ? hz : 60.0, 30.0, 120.0)));
+        // Every frame the display draws: asking for no more than one per refresh period lost one now and then
+        c.minimumFrameInterval = CMTimeMake(1, 2 * int32_t(std::clamp(hz > 0 ? hz : 60.0, 30.0, 120.0)));
         c.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange; // limited-range NV12
         c.colorMatrix = kCVImageBufferYCbCrMatrix_ITU_R_601_4;            // BT.601, as agreed in docs/protocol.md
         c.colorSpaceName = kCGColorSpaceSRGB;
@@ -98,9 +101,18 @@ struct MacVideo::Impl {
             if (err) dispatch_async(me->queue, ^{ me->fail(QString::fromNSString(err.localizedDescription)); });
         }];
     }
-    void onFrame(CVPixelBufferRef p)
+    // "shown": when macOS drew it, in mach_absolute_time; 0 if unknown
+    void onFrame(CVPixelBufferRef p, uint64_t shown)
     {
         if (closing || !active) return;
+        if (stats && shown) {
+            static const double msPerTick = [] { mach_timebase_info_data_t t; mach_timebase_info(&t); return double(t.numer) / t.denom / 1e6; }();
+            const uint64_t now = mach_absolute_time();
+            const double ms = now > shown ? double(now - shown) * msPerTick : 0;
+            captureSum += ms;
+            captureMax = std::max(captureMax, ms);
+            ++statsCaptured;
+        }
         CVPixelBufferRetain(p);
         if (last) CVPixelBufferRelease(last);
         last = p;
@@ -124,6 +136,8 @@ struct MacVideo::Impl {
             qInfo("%dx%d display: %s", w, h, qPrintable(enc->name()));
             keyframe = true;
         }
+        QElapsedTimer took;
+        if (stats) took.start();
         CVPixelBufferLockBaseAddress(last, kCVPixelBufferLock_ReadOnly);
         const auto *y = static_cast<const uint8_t *>(CVPixelBufferGetBaseAddressOfPlane(last, 0)), *uv = static_cast<const uint8_t *>(CVPixelBufferGetBaseAddressOfPlane(last, 1));
         const auto pkts = enc->encodeNv12(y, int(CVPixelBufferGetBytesPerRowOfPlane(last, 0)), uv, int(CVPixelBufferGetBytesPerRowOfPlane(last, 1)), std::exchange(keyframe, false));
@@ -132,18 +146,23 @@ struct MacVideo::Impl {
         if (pkts.isEmpty()) { keyframe = true; if (++empty > 5) { enc.reset(); empty = 0; } }
         else empty = 0;
         for (const auto &t : pkts) packet(t.keyframe, t.data);
-        if (stats) countStats(pkts);
+        if (stats) countStats(pkts, took.nsecsElapsed() / 1e6);
     }
-    void countStats(const QList<Encoder::Packet> &pkts)
+    void countStats(const QList<Encoder::Packet> &pkts, double encodeMs)
     {
         if (!statsTimer.isValid()) statsTimer.start();
         ++statsFrames;
+        encodeSum += encodeMs;
+        encodeMax = std::max(encodeMax, encodeMs);
         for (const auto &t : pkts) { statsBytes += t.data.size(); statsKeys += t.keyframe; }
         if (const qint64 ms = statsTimer.elapsed(); ms >= 5000) {
-            qInfo("display %u: %dx%d from %dx%d, %s, %.1f fps, %.1f Mbps, %lld keyframes", display, encW, encH, srcW, srcH, qPrintable(enc ? enc->name() : QString()),
-                  statsFrames * 1000.0 / ms, statsBytes * 8.0 / 1000 / ms, statsKeys);
+            // capture: from macOS drawing the frame to it reaching us; encode: the encoder alone
+            qInfo("display %u: %dx%d from %dx%d, %s, %.1f fps, %.1f Mbps, %lld keyframes, capture %.1f ms (max %.1f), encode %.1f ms (max %.1f)",
+                  display, encW, encH, srcW, srcH, qPrintable(enc ? enc->name() : QString()), statsFrames * 1000.0 / ms, statsBytes * 8.0 / 1000 / ms, statsKeys,
+                  statsCaptured ? captureSum / statsCaptured : 0.0, captureMax, encodeSum / std::max<qint64>(1, statsFrames), encodeMax);
             statsTimer.restart();
-            statsBytes = statsFrames = statsKeys = 0;
+            statsBytes = statsFrames = statsKeys = statsCaptured = 0;
+            captureSum = captureMax = encodeSum = encodeMax = 0;
         }
     }
     std::weak_ptr<Impl> weak; // to itself, for what runs later
@@ -164,8 +183,9 @@ struct MacVideo::Impl {
     NSArray *a = (__bridge NSArray *)CMSampleBufferGetSampleAttachmentsArray(sample, NO);
     NSNumber *status = [a.firstObject objectForKey:SCStreamFrameInfoStatus];
     if (status && status.integerValue != SCFrameStatusComplete) return;
+    NSNumber *shown = [a.firstObject objectForKey:SCStreamFrameInfoDisplayTime];
     CVPixelBufferRef p = CMSampleBufferGetImageBuffer(sample);
-    if (const auto o = _owner.lock(); o && p && o->stream == stream) o->onFrame(p);
+    if (const auto o = _owner.lock(); o && p && o->stream == stream) o->onFrame(p, shown ? shown.unsignedLongLongValue : 0);
 }
 - (void)stream:(SCStream *)stream didStopWithError:(NSError *)error
 {

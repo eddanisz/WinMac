@@ -88,15 +88,15 @@ They are placed to the right of this Mac's own displays, aligned with the bottom
 
 ### Picture quality
 
-On Apple silicon, VideoToolbox encodes at a constant quality, capped at 80 Mbps per display while the screen changes a lot. When the screen stops, the last frame is sent again so it gets back the detail the cap took away. Intel Macs use 25 Mbps.
+On Apple silicon, VideoToolbox encodes at a constant quality (0.95), capped at 80 Mbps per display while the screen changes a lot. When the screen stops, the last frame is sent again so it gets back the detail the cap took away. Intel Macs use 25 Mbps.
 
 To tune it, open Pontella from Terminal with `open`, so it keeps its own permissions (started directly, macOS asks them again for Terminal), and its messages go to a file on the Desktop:
 
 ```bash
-open -a Pontella --env PONTELLA_VIDEO_STATS=1 --env PONTELLA_QUALITY=0.8 --env QT_FORCE_STDERR_LOGGING=1 --stderr ~/Desktop/pontella.log
+open -a Pontella --env PONTELLA_VIDEO_STATS=1 --env PONTELLA_QUALITY=0.95 --env QT_FORCE_STDERR_LOGGING=1 --stderr ~/Desktop/pontella.log
 ```
 
-`PONTELLA_VIDEO_STATS=1` writes every 5 seconds, for each display, the size sent and the size drawn, frames per second and Mbps. `PONTELLA_QUALITY` goes from 0.3 to 1.0 (0.8 by default): higher is sharper and uses more network.
+`PONTELLA_VIDEO_STATS=1` writes every 5 seconds, for each display, the size sent and the size drawn, frames per second, Mbps, and how long frames take to reach Pontella after macOS draws them and to be encoded. `PONTELLA_QUALITY` goes from 0.3 to 1.0 (0.95 by default): higher is sharper and uses more network.
 
 ### With the lid closed
 

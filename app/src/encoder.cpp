@@ -111,7 +111,7 @@ Encoder::Encoder(int w, int h, Screen, const QString &only) : d(new Impl)
                 bool set = false;
                 const double q = qEnvironmentVariable("PONTELLA_QUALITY").toDouble(&set);
                 c->flags |= AV_CODEC_FLAG_QSCALE;
-                c->global_quality = int(std::clamp(set ? q : 0.8, 0.3, 1.0) * 100 * FF_QP2LAMBDA);
+                c->global_quality = int(std::clamp(set ? q : 0.95, 0.3, 1.0) * 100 * FF_QP2LAMBDA);
                 c->rc_max_rate = 80000000;
             } else c->bit_rate = 25000000;
             for (const auto &[k2, v] : {std::pair("realtime", "1"), {"prio_speed", "1"}, {"allow_sw", "0"}, {"profile", "high"}}) av_dict_set(&o, k2, v, 0);

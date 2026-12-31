@@ -34,7 +34,7 @@ elseif(APPLE)
   target_link_libraries(base PRIVATE PkgConfig::AV)
   target_sources(base PRIVATE src/capture_mac.cpp src/local_input_mac.cpp src/target_mac.cpp src/video_mac.mm src/devices_mac.cpp src/mac_util.cpp src/mac_pasteboard.mm src/mac_app.mm src/virtual_displays_mac.mm)
   set_source_files_properties(src/video_mac.mm src/virtual_displays_mac.mm src/mac_app.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc SKIP_AUTOMOC ON)
-  target_link_libraries(base PRIVATE "-framework AppKit" "-framework ApplicationServices" "-framework CoreFoundation" "-framework CoreGraphics" "-framework CoreMedia"
+  target_link_libraries(base PRIVATE "-framework AppKit" "-framework ApplicationServices" "-framework Carbon" "-framework CoreFoundation" "-framework CoreGraphics" "-framework CoreMedia"
     "-framework CoreVideo" "-framework Foundation" "-framework IOKit" "-framework ScreenCaptureKit" "-framework VideoToolbox")
 else()
   find_package(PkgConfig REQUIRED)

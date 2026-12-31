@@ -1338,6 +1338,18 @@ private Q_SLOTS:
         }
         // And back, for a Mac lending its keyboard
         QVERIFY(pcKey(0x37) == 29 && pcKey(0x36) == 97 && pcKey(0x3B) == 125 && pcKey(0x3E) == 126 && pcKey(0x3A) == 56 && pcKey(0x08) == 46);
+        // Media keys go as the Mac's own (NX_KEYTYPE); volume and brightness repeat while held
+        QCOMPARE(macMediaKey(115), 0);
+        QCOMPARE(macMediaKey(114), 1);
+        QCOMPARE(macMediaKey(113), 7);
+        QCOMPARE(macMediaKey(164), 16);
+        QCOMPARE(macMediaKey(163), 17);
+        QCOMPARE(macMediaKey(165), 18);
+        QCOMPARE(macMediaKey(30), -1); // A
+        QVERIFY(macMediaKeyRepeats(macMediaKey(115)) && !macMediaKeyRepeats(macMediaKey(113)) && !macMediaKeyRepeats(macMediaKey(164)));
+        // A mouse's back and forward buttons: as keys only where the app ignores the buttons
+        QVERIFY(macNavigatesWithKeys("com.apple.Safari") && macNavigatesWithKeys("com.apple.finder"));
+        QVERIFY(!macNavigatesWithKeys("com.google.Chrome") && !macNavigatesWithKeys("com.microsoft.VSCode") && !macNavigatesWithKeys(""));
     }
     void macHiDpi()
     {

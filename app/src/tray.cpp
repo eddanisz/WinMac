@@ -64,13 +64,11 @@ Tray::Tray(Network *net, QObject *parent) : QObject(parent), m_net(net)
     connect(&m_menu, &QMenu::aboutToShow, this, &Tray::refresh);
     m_icon.setContextMenu(&m_menu);
     // On Windows a click opens the window and the right button the menu. On macOS any click opens the menu
-    connect(&m_icon, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason r) {
 #ifndef Q_OS_MACOS
+    connect(&m_icon, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason r) {
         if (r == QSystemTrayIcon::Trigger || r == QSystemTrayIcon::DoubleClick) showWindow();
-#else
-        Q_UNUSED(r)
-#endif
     });
+#endif
     connect(m_net, &Network::opened, this, &Tray::refresh);
     connect(m_net, &Network::closed, this, &Tray::refresh);
     refresh();

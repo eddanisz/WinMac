@@ -25,7 +25,7 @@ TLS 1.3 with a certificate on both sides. Each message is 1 byte of type, 4 byte
 | `N` | both | 32 random bytes |
 | `K` | both | The user confirms the code |
 | `R` | called | Session accepted |
-| `d` | lender → borrower | Its monitors in JSON: `[{x, y, w, h}]`, main one first |
+| `d` | lender → borrower | Its monitors in JSON: `[{x, y, w, h, hz}]`, main one first. `hz`, how often each refreshes, is optional: versions without it neither send nor read it |
 | `e` | borrower → lender | What it is going to show, in the same format: one per `video`, in order |
 | `m`, `w` | lender → borrower | Mouse and wheel: two 16-bit integers (120 per wheel step) |
 | `b`, `k` | lender → borrower | Button and key: 16-bit evdev code and 1 byte (press or release) |

@@ -13,12 +13,17 @@ enum class Mode { Extend, Mirror, Mixed };
 struct Monitor {
     int x = 0, y = 0, w = 0, h = 0;
     QString name = {}; // what this computer calls it; not sent
+    int hz = 0;        // how often it refreshes; 0 if unknown, as from versions that don't send it
     bool operator==(const Monitor &) const = default;
     static constexpr int Max = 4;
     static QJsonArray toJson(const QList<Monitor> &l)
     {
         QJsonArray a;
-        for (const auto &m : l) a << QJsonObject{{"x", m.x}, {"y", m.y}, {"w", m.w}, {"h", m.h}};
+        for (const auto &m : l) {
+            QJsonObject o{{"x", m.x}, {"y", m.y}, {"w", m.w}, {"h", m.h}};
+            if (m.hz > 0) o["hz"] = m.hz; // versions that don't know it ignore it
+            a << o;
+        }
         return a;
     }
     // From the peer: empty list if invalid
@@ -27,7 +32,8 @@ struct Monitor {
         QList<Monitor> l;
         for (const auto &v : a) {
             const auto o = v.toObject();
-            const Monitor m{o["x"].toInt(), o["y"].toInt(), o["w"].toInt(), o["h"].toInt()};
+            const int hz = o["hz"].toInt();
+            const Monitor m{o["x"].toInt(), o["y"].toInt(), o["w"].toInt(), o["h"].toInt(), {}, hz >= 24 && hz <= 1000 ? hz : 0};
             if (l.size() == Max || m.w < 320 || m.h < 320 || m.w > 8192 || m.h > 8192 || qAbs(m.x) > 32768 || qAbs(m.y) > 32768) return {};
             l << m;
         }

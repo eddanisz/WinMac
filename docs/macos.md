@@ -100,6 +100,8 @@ They are placed to the right of this Mac's own displays, aligned with the bottom
 
 Pontella hands each captured frame to VideoToolbox as it is, with no copy, in its low-latency mode, and sends it the moment it is encoded. (Through FFmpeg, each frame only came out when the next one went in: a frame late, and the last one before the screen stopped, a quarter of a second late.) Quality is held by capping the quantizer at 25, with 40 Mbps per display as the target; the local network has room to spare. When the screen stops, the last frame is encoded again, to win back any detail lost while it moved. If VideoToolbox can't work this way, as on some Intel Macs, Pontella falls back to FFmpeg: constant quality 0.95 on Apple silicon, 25 Mbps on Intel.
 
+Each new display refreshes as often as the monitor it stands for, up to 120 Hz: a 180 Hz monitor gets 120 frames a second, a 75 Hz one 75. The lender says how often in `d`; when it doesn't, as older versions, they stay at 60 Hz. The log says, for each display, what macOS gave it: `displays: … 120 Hz (the monitor: 180 Hz)`.
+
 To measure or tune it, open Pontella from Terminal with `open`, so it keeps its own permissions (started directly, macOS asks them again for Terminal), and its messages go to a file on the Desktop:
 
 ```bash
@@ -114,6 +116,7 @@ Add `--env NAME=value` for any of these:
 | `PONTELLA_MAXQP` | Quantizer cap, 10 to 51 (25 by default): lower is sharper and uses more network |
 | `PONTELLA_MBPS` | Target Mbps per display, 5 to 200 (40 by default) |
 | `PONTELLA_HIDPI=0` | Draws the new displays at 1x, to compare what 2x costs |
+| `PONTELLA_HZ` | Caps how often the new displays refresh, for example `60` as before |
 | `PONTELLA_ENCODER=ffmpeg` | Encodes through FFmpeg as before, to compare |
 | `PONTELLA_QUALITY` | FFmpeg only: constant quality, 0.3 to 1.0 (0.95 by default) |
 

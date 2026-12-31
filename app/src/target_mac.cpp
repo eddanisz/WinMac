@@ -107,16 +107,17 @@ public:
         }
         // Mirrors go first (Session sends them so); the rest are created
         QList<QSize> sizes;
+        QList<int> rates;
         for (const auto &m : l) {
             auto s = std::make_unique<Slot>();
             s->mon = m;
-            if (m.name.isEmpty()) sizes << QSize(m.w, m.h);
+            if (m.name.isEmpty()) { sizes << QSize(m.w, m.h); rates << m.hz; }
             else if ((s->id = displayNamed(m.name)) == kCGNullDirectDisplay) { *error = tr("The screen being mirrored was disconnected."); m_slots.clear(); return false; }
             m_slots.push_back(std::move(s));
         }
         m_mirrorCount = l.size() - sizes.size();
         if (!sizes.isEmpty()) {
-            m_virtuals = MacVirtualDisplays::create(sizes, error);
+            m_virtuals = MacVirtualDisplays::create(sizes, rates, error);
             if (!m_virtuals) { m_slots.clear(); return false; }
             for (qsizetype i = 0; i < sizes.size(); ++i) m_slots[size_t(m_mirrorCount + i)]->id = m_virtuals->ids()[i];
         }
@@ -255,8 +256,14 @@ private:
             if (++m_attempts > 120) { m_arrangeTimer.stop(); Q_EMIT lost(tr("macOS did not create the displays.")); }
             return; // its mode isn't settled yet
         }
-        for (qsizetype j = 0; j < plans.size(); ++j)
-            qInfo("displays: %u is %dx%d points drawn at %dx%d", m_virtuals->ids()[j], plans[j].points.width(), plans[j].points.height(), plans[j].pixels.width(), plans[j].pixels.height());
+        for (qsizetype j = 0; j < plans.size(); ++j) {
+            const auto id = m_virtuals->ids()[j];
+            CGDisplayModeRef mode = CGDisplayCopyDisplayMode(id);
+            const double hz = mode ? CGDisplayModeGetRefreshRate(mode) : 0;
+            if (mode) CGDisplayModeRelease(mode);
+            qInfo("displays: %u is %dx%d points drawn at %dx%d, %.0f Hz (the monitor: %d Hz)", id, plans[j].points.width(), plans[j].points.height(),
+                  plans[j].pixels.width(), plans[j].pixels.height(), hz, m_slots[size_t(m_mirrorCount + j)]->mon.hz);
+        }
         QRect localBounds, peerBounds;
         QList<QRect> allLocal;
         for (const auto id : now) if (!isVirtual(id)) { allLocal << rectOf(id); localBounds |= rectOf(id); }

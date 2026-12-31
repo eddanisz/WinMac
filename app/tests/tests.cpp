@@ -1350,6 +1350,12 @@ private Q_SLOTS:
         check({3440, 1440}, {2292, 960}, {4584, 1920});
         check({5120, 2880}, {5120, 2880}, {5120, 2880}); // too big for 2x even scaled: as it is
         check({1366, 767}, {1366, 767}, {2732, 1534});
+        // And how often it refreshes: as the monitor, up to what the capture takes
+        QCOMPARE(P::rate(180), 120);
+        QCOMPARE(P::rate(75), 75);
+        QCOMPARE(P::rate(0), 60); // the peer didn't say
+        QCOMPARE(P::rate(180, 60), 60); // PONTELLA_HZ=60
+        QCOMPARE(P::rate(75, 90), 75);
     }
 #ifdef Q_OS_WIN
     void winKeys()
@@ -1556,6 +1562,13 @@ private Q_SLOTS:
         QCOMPARE(Monitor::fromJson(Monitor::toJson(l)), l);
         QVERIFY(Monitor::fromJson(Monitor::toJson({{0, 0, 99999, 1080}})).isEmpty());
         QVERIFY(Monitor::fromJson(Monitor::toJson(QList<Monitor>(5, {0, 0, 640, 480}))).isEmpty());
+        // How often each refreshes: sent when known, and nothing for versions that don't know it
+        const QList<Monitor> rates{{0, 0, 1920, 1080, {}, 180}, {1920, 0, 1920, 1080, {}, 75}, {3840, 0, 1920, 1080}};
+        QCOMPARE(Monitor::fromJson(Monitor::toJson(rates)), rates);
+        QVERIFY(!Monitor::toJson({{0, 0, 1920, 1080}})[0].toObject().contains("hz"));
+        auto odd = Monitor::toJson({{0, 0, 1920, 1080}});
+        odd[0] = QJsonObject{{"x", 0}, {"y", 0}, {"w", 1920}, {"h", 1080}, {"hz", 5000}};
+        QCOMPARE(Monitor::fromJson(odd).value(0).hz, 0);
     }
     void decode_data()
     {

@@ -41,7 +41,7 @@ MacVirtualDisplays::MacVirtualDisplays() : d(std::make_unique<Impl>()) {}
 MacVirtualDisplays::~MacVirtualDisplays() = default;
 
 // One display, drawn as planned. Null if macOS refuses it
-static id makeDisplay(int i, QSize asked, MacVirtualDisplays::Plan p)
+static id makeDisplay(int i, QSize asked, MacVirtualDisplays::Plan p, int hz)
 {
     Class descriptorClass = NSClassFromString(@"CGVirtualDisplayDescriptor"), modeClass = NSClassFromString(@"CGVirtualDisplayMode");
     Class settingsClass = NSClassFromString(@"CGVirtualDisplaySettings"), displayClass = NSClassFromString(@"CGVirtualDisplay");
@@ -56,20 +56,21 @@ static id makeDisplay(int i, QSize asked, MacVirtualDisplays::Plan p)
     const double ppi = hiDPI ? 220 : 110;
     desc.sizeInMillimeters = CGSizeMake(p.pixels.width() * 25.4 / ppi, p.pixels.height() * 25.4 / ppi);
     desc.vendorID = 0x506F;
-    // macOS remembers the mode chosen for each model and serial number: apart for 2x, and one per size
-    desc.productID = hiDPI ? 0x6E75 : 0x6E74;
+    // macOS remembers the mode chosen for each model and serial number: apart for 2x, for each rate, and one per size.
+    // At 60 Hz, the same as before rates were chosen
+    desc.productID = hz == 60 ? (hiDPI ? 0x6E75 : 0x6E74) : unsigned(0x7000 + hz * 2 + (hiDPI ? 1 : 0));
     desc.serialNum = (unsigned(i + 1) << 28) | (unsigned(asked.width()) << 14) | unsigned(asked.height());
     desc.terminationHandler = ^(id, id) {};
     id<PontellaDisplay> display = [[displayClass alloc] initWithDescriptor:desc];
     id<PontellaDisplaySettings> settings = [[settingsClass alloc] init];
     // With hiDPI the mode is in points, drawn with twice as many pixels
     settings.hiDPI = hiDPI ? 1 : 0;
-    settings.modes = @[[[modeClass alloc] initWithWidth:unsigned(p.points.width()) height:unsigned(p.points.height()) refreshRate:60]];
+    settings.modes = @[[[modeClass alloc] initWithWidth:unsigned(p.points.width()) height:unsigned(p.points.height()) refreshRate:hz]];
     if (!display || !display.displayID || ![display applySettings:settings]) return nil;
     return display;
 }
 
-std::unique_ptr<MacVirtualDisplays> MacVirtualDisplays::create(const QList<QSize> &sizes, QString *error)
+std::unique_ptr<MacVirtualDisplays> MacVirtualDisplays::create(const QList<QSize> &sizes, const QList<int> &hz, QString *error)
 {
     for (NSString *c in @[@"CGVirtualDisplayDescriptor", @"CGVirtualDisplayMode", @"CGVirtualDisplaySettings", @"CGVirtualDisplay"]) if (!NSClassFromString(c)) {
         *error = QObject::tr("This version of macOS doesn't let Pontella create displays. Choose Mirror.");
@@ -79,7 +80,8 @@ std::unique_ptr<MacVirtualDisplays> MacVirtualDisplays::create(const QList<QSize
     for (int i = 0; i < sizes.size(); ++i) {
         // PONTELLA_HIDPI=0: at 1x, to compare what drawing at 2x costs
         const Plan p = qEnvironmentVariable("PONTELLA_HIDPI") == QLatin1String("0") ? Plan{sizes[i], sizes[i]} : plan(sizes[i]);
-        id<PontellaDisplay> display = makeDisplay(i, sizes[i], p);
+        const int each = rate(hz.value(i), qEnvironmentVariableIntValue("PONTELLA_HZ"));
+        id<PontellaDisplay> display = makeDisplay(i, sizes[i], p, each);
         if (!display) {
             *error = QObject::tr("macOS did not create the displays.");
             return nullptr; // the ones already made go with r
@@ -88,6 +90,7 @@ std::unique_ptr<MacVirtualDisplays> MacVirtualDisplays::create(const QList<QSize
         r->m_ids << display.displayID;
         r->m_plans << p;
         r->m_sizes << sizes[i];
+        r->m_rates << each;
     }
     return r;
 }
@@ -96,7 +99,7 @@ bool MacVirtualDisplays::redoAt1x(int i)
 {
     if (i < 0 || i >= m_ids.size()) return false;
     const Plan p{m_sizes[i], m_sizes[i]};
-    id<PontellaDisplay> display = makeDisplay(i, m_sizes[i], p);
+    id<PontellaDisplay> display = makeDisplay(i, m_sizes[i], p, m_rates[i]);
     if (!display) return false;
     [d->displays replaceObjectAtIndex:NSUInteger(i) withObject:display]; // and the old one goes
     m_ids[i] = display.displayID;

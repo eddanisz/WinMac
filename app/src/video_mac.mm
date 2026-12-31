@@ -12,6 +12,7 @@
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
 #import <VideoToolbox/VideoToolbox.h>
 #include <algorithm>
+#include <cmath>
 #include <mach/mach_time.h>
 #include <utility>
 
@@ -84,6 +85,7 @@ struct MacVideo::Impl {
     qint64 statsBytes = 0, statsFrames = 0, statsKeys = 0;
     double encodeSum = 0, encodeMax = 0; // ms, from handing a frame over to having it encoded
     int srcW = 0, srcH = 0;
+    int rate = 60; // how often the display refreshes, up to 120
     bool active = false, paused = false, keyframe = false, starting = false, closing = false;
 
     ~Impl()
@@ -114,6 +116,7 @@ struct MacVideo::Impl {
         set(kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse);
         if (set(kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_ConstrainedHigh_AutoLevel) != noErr) set(kVTCompressionPropertyKey_ProfileLevel, kVTProfileLevel_H264_High_AutoLevel);
         set(kVTCompressionPropertyKey_MaxKeyFrameInterval, (__bridge CFNumberRef)@1200); // keyframes are requested as needed
+        set(kVTCompressionPropertyKey_ExpectedFrameRate, (__bridge CFNumberRef)@(rate)); // to share the bits among them
         bool given = false;
         const int mbps = qEnvironmentVariableIntValue("PONTELLA_MBPS", &given), maxQp = qEnvironmentVariableIntValue("PONTELLA_MAXQP");
         set(kVTCompressionPropertyKey_AverageBitRate, (__bridge CFNumberRef)@(int64_t(given ? std::clamp(mbps, 5, 200) : 40) * 1000000));
@@ -165,12 +168,13 @@ struct MacVideo::Impl {
         srcH = mode ? int(CGDisplayModeGetPixelHeight(mode)) : 0;
         // As often as the display refreshes, up to 120 Hz: frames sooner, and the pointer drawn in them moves sooner
         const double hz = mode ? CGDisplayModeGetRefreshRate(mode) : 0;
+        rate = int(std::lround(std::clamp(hz > 0 ? hz : 60.0, 30.0, 120.0)));
         if (mode) CGDisplayModeRelease(mode);
         SCStreamConfiguration *c = [[SCStreamConfiguration alloc] init];
         c.width = std::min<size_t>(w, 8192) & ~size_t(1);
         c.height = std::min<size_t>(h, 8192) & ~size_t(1);
         // Every frame the display draws: asking for no more than one per refresh period lost one now and then
-        c.minimumFrameInterval = CMTimeMake(1, 2 * int32_t(std::clamp(hz > 0 ? hz : 60.0, 30.0, 120.0)));
+        c.minimumFrameInterval = CMTimeMake(1, 2 * int32_t(rate));
         c.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange; // limited-range NV12
         c.colorMatrix = kCVImageBufferYCbCrMatrix_ITU_R_601_4;            // BT.601, as agreed in docs/protocol.md
         c.colorSpaceName = kCGColorSpaceSRGB;
@@ -277,8 +281,8 @@ struct MacVideo::Impl {
         encodeSum += encodeMs;
         encodeMax = std::max(encodeMax, encodeMs);
         if (const qint64 ms = statsTimer.elapsed(); ms >= 5000) {
-            qInfo("display %u: %dx%d from %dx%d, %s, %.1f fps, %.1f Mbps, %lld keyframes, encode %.1f ms (max %.1f)",
-                  display, encW, encH, srcW, srcH, vt ? "VideoToolbox" : qPrintable(enc ? enc->name() : QString()), statsFrames * 1000.0 / ms,
+            qInfo("display %u: %dx%d from %dx%d at %d Hz, %s, %.1f fps, %.1f Mbps, %lld keyframes, encode %.1f ms (max %.1f)",
+                  display, encW, encH, srcW, srcH, rate, vt ? "VideoToolbox" : qPrintable(enc ? enc->name() : QString()), statsFrames * 1000.0 / ms,
                   statsBytes * 8.0 / 1000 / ms, statsKeys, encodeSum / std::max<qint64>(1, statsFrames), encodeMax);
             statsTimer.restart();
             statsBytes = statsFrames = statsKeys = 0;

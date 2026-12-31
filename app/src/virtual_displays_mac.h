@@ -5,15 +5,16 @@
 #include <QList>
 #include <QSize>
 #include <QString>
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 
 class MacVirtualDisplays
 {
 public:
-    // One per size. Null, with the reason, if macOS doesn't allow it.
-    // They take a moment to come online: until then they aren't in the active display list
-    static std::unique_ptr<MacVirtualDisplays> create(const QList<QSize> &sizes, QString *error);
+    // One per size, refreshing as often as the monitor it stands for (hz, 0 if unknown). Null, with the reason, if
+    // macOS doesn't allow it. They take a moment to come online: until then they aren't in the active display list
+    static std::unique_ptr<MacVirtualDisplays> create(const QList<QSize> &sizes, const QList<int> &hz, QString *error);
     ~MacVirtualDisplays(); // and they disappear
     // Where it fits, macOS draws each at twice the size asked (HiDPI) and the capture scales it down to that size: text
     // as sharp as on a Retina screen, laid out as on the monitor. macOS chooses 2x by itself, from the pixel density.
@@ -30,6 +31,13 @@ public:
         }
         return {asked, asked};
     }
+    // As often as the monitor refreshes, up to 120 Hz: what the capture can take. 60 if unknown.
+    // PONTELLA_HZ caps it, to compare
+    static int rate(int hz, int cap = 0)
+    {
+        const int r = hz > 0 ? std::clamp(hz, 30, 120) : 60;
+        return cap > 0 ? std::min(r, std::max(cap, 30)) : r;
+    }
     QList<uint32_t> ids() const { return m_ids; } // CGDirectDisplayID, in the order asked
     QList<Plan> plans() const { return m_plans; }
     // If macOS chose 1x after all, its points would be twice too many: that one again, at 1x. Its id changes
@@ -40,5 +48,6 @@ private:
     QList<uint32_t> m_ids;
     QList<Plan> m_plans;
     QList<QSize> m_sizes; // as asked
+    QList<int> m_rates;
     std::unique_ptr<Impl> d;
 };

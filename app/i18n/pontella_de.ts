@@ -228,6 +228,10 @@
         <translation>Pfad</translation>
     </message>
     <message>
+        <source>Start with only the icon, without opening the window.</source>
+        <translation>Nur mit dem Symbol starten, ohne das Fenster zu öffnen.</translation>
+    </message>
+    <message>
         <source>Testing: port to listen on.</source>
         <translation>Test: Port, auf dem gelauscht wird.</translation>
     </message>
@@ -1178,6 +1182,25 @@
     <message>
         <source>The connection to %1 failed: something unexpected was received.</source>
         <translation>Die Verbindung ist fehlgeschlagen: %1 hat etwas Unerwartetes gesendet.</translation>
+    </message>
+</context>
+<context>
+    <name>Tray</name>
+    <message>
+        <source>Open Pontella</source>
+        <translation>Pontella öffnen</translation>
+    </message>
+    <message>
+        <source>Disconnect</source>
+        <translation>Trennen</translation>
+    </message>
+    <message>
+        <source>Quit Pontella</source>
+        <translation>Pontella beenden</translation>
+    </message>
+    <message>
+        <source>Pontella: connected to %1</source>
+        <translation>Pontella: verbunden mit %1</translation>
     </message>
 </context>
 </TS>

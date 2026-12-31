@@ -19,7 +19,7 @@ endif()
 # 6.4 is what Ubuntu 24.04 ships
 find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Network OpenGL Widgets)
 find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
-add_library(base STATIC src/identity.cpp src/link.cpp src/channel.cpp src/network.cpp src/display.cpp src/session.cpp src/window.cpp src/desk.cpp src/audio_buffer.cpp src/encoder.cpp src/clipboard.cpp src/files.cpp src/updater.cpp src/notify.cpp src/capture.h src/local_input.h src/target.h src/devices.h)
+add_library(base STATIC src/identity.cpp src/link.cpp src/channel.cpp src/network.cpp src/display.cpp src/session.cpp src/window.cpp src/desk.cpp src/audio_buffer.cpp src/encoder.cpp src/clipboard.cpp src/files.cpp src/updater.cpp src/notify.cpp src/tray.cpp src/capture.h src/local_input.h src/target.h src/devices.h)
 if(WIN32)
   set(FFMPEG_DIR "" CACHE PATH "FFmpeg folder with bin, include and lib")
   target_include_directories(base PRIVATE ${FFMPEG_DIR}/include)
@@ -32,8 +32,8 @@ elseif(APPLE)
   find_package(PkgConfig REQUIRED)
   pkg_check_modules(AV REQUIRED IMPORTED_TARGET libavcodec libavutil libswscale)
   target_link_libraries(base PRIVATE PkgConfig::AV)
-  target_sources(base PRIVATE src/capture_mac.cpp src/local_input_mac.cpp src/target_mac.cpp src/video_mac.mm src/devices_mac.cpp src/mac_util.cpp src/mac_pasteboard.mm src/virtual_displays_mac.mm)
-  set_source_files_properties(src/video_mac.mm src/virtual_displays_mac.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc SKIP_AUTOMOC ON)
+  target_sources(base PRIVATE src/capture_mac.cpp src/local_input_mac.cpp src/target_mac.cpp src/video_mac.mm src/devices_mac.cpp src/mac_util.cpp src/mac_pasteboard.mm src/mac_app.mm src/virtual_displays_mac.mm)
+  set_source_files_properties(src/video_mac.mm src/virtual_displays_mac.mm src/mac_app.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc SKIP_AUTOMOC ON)
   target_link_libraries(base PRIVATE "-framework AppKit" "-framework ApplicationServices" "-framework CoreFoundation" "-framework CoreGraphics" "-framework CoreMedia"
     "-framework CoreVideo" "-framework Foundation" "-framework IOKit" "-framework ScreenCaptureKit" "-framework VideoToolbox")
 else()
@@ -93,8 +93,9 @@ else()
     message(STATUS "KDE support: yes (KPipeWire: ${KPipeWire_FOUND})")
   endif()
 endif()
-# Host doesn't matter: only packages signed with src/signature.h are accepted
-set(PONTELLA_RELEASES_URL "https://github.com/paell0/pontella/releases" CACHE STRING "Where to check for new versions")
+# Host doesn't matter: only packages signed with src/signature.h are accepted.
+# Empty in this copy: the original's releases would replace it (theirs is https://github.com/paell0/pontella/releases)
+set(PONTELLA_RELEASES_URL "" CACHE STRING "Where to check for new versions; empty to never check")
 qt_add_resources(base i18n PREFIX / FILES
   i18n/pontella_es.qm i18n/pontella_pt_BR.qm i18n/pontella_zh_CN.qm i18n/pontella_zh_TW.qm
   i18n/pontella_ja.qm i18n/pontella_de.qm i18n/pontella_fr.qm i18n/pontella_ru.qm)

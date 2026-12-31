@@ -15,6 +15,10 @@ bool canRecordScreen(bool ask);
 constexpr int64_t InjectedTag = 0x506f6e74;
 // Grows each time anything is copied, by any app
 long pasteboardChangeCount();
+// In the Dock and Cmd+Tab only while the window is open; the menu bar icon stays
+void showInDock(bool on);
+// Bring Pontella to the front, as when its window is shown from the menu bar icon
+void activateApp();
 // While the returned object is held, the Mac won't sleep, nor will its displays
 std::shared_ptr<void> keepAwake(const char *why);
 }

@@ -45,6 +45,16 @@ macOS remembers these for a given signed app. An unsigned build that changes los
 codesign --force --deep --sign "Pontella Dev" build/Pontella.app
 ```
 
+## In the background
+
+On macOS and Windows, Pontella keeps running when its window is closed, so the other computer can still find and call this one. An icon in the menu bar (macOS) or the notification area (Windows) opens it again, ends the session or quits.
+
+- Closing or minimizing the window hides it. On macOS it also leaves the Dock and Cmd+Tab until it is opened again. Only **Quit Pontella** in the icon's menu ends it.
+- Opening Pontella again while it runs shows the window it already has.
+- `--background` starts it with only the icon. The Windows installer's "Start Pontella when Windows starts" uses it.
+- Windows may put the icon behind the **^** arrow: drag it out to keep it in sight.
+- A connection request brings the window forward on its own.
+
 ## How it is done
 
 | Part | macOS API | File |

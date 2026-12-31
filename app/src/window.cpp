@@ -1,9 +1,14 @@
 #include "window.h"
 #include "desk.h"
 #include "language.h"
+#include "tray.h"
+#ifdef Q_OS_MACOS
+#include "mac_util.h"
+#endif
 #include <QAction>
 #include <QActionGroup>
 #include <QCheckBox>
+#include <QCloseEvent>
 #include <QComboBox>
 #include <QDesktopServices>
 #include <QGuiApplication>
@@ -24,6 +29,7 @@
 #include <QStackedWidget>
 #include <QStyleHints>
 #include <QTextLayout>
+#include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
 #include <cmath>
@@ -519,6 +525,50 @@ void Window::resizeEvent(QResizeEvent *e)
     QWidget::resizeEvent(e);
     for (auto *h : m_sheets) h->setNarrow(width() < 600);
     updateTabOrder();
+}
+
+void Window::bringForward()
+{
+    if (Tray::instance()) { // without one it is never hidden, and stays as the user left it
+        if (isMinimized()) setWindowState(windowState() & ~Qt::WindowMinimized);
+        show();
+    }
+    raise();
+    activateWindow();
+#ifdef Q_OS_MACOS
+    mac::activateApp();
+#endif
+}
+
+void Window::closeEvent(QCloseEvent *e)
+{
+    // Only the user's close: quitting, or the system shutting down, closes it for real
+    if (!Tray::instance() || !e->spontaneous()) { QWidget::closeEvent(e); return; }
+    e->ignore();
+    hide();
+}
+
+void Window::changeEvent(QEvent *e)
+{
+    QWidget::changeEvent(e);
+    // Later: hiding in the middle of the change confuses some systems
+    if (e->type() == QEvent::WindowStateChange && Tray::instance() && isMinimized()) QTimer::singleShot(0, this, [this] { if (isMinimized()) hide(); });
+}
+
+void Window::showEvent(QShowEvent *e)
+{
+    QWidget::showEvent(e);
+#ifdef Q_OS_MACOS
+    if (Tray::instance() && !e->spontaneous()) mac::showInDock(true);
+#endif
+}
+
+void Window::hideEvent(QHideEvent *e)
+{
+    QWidget::hideEvent(e);
+#ifdef Q_OS_MACOS
+    if (Tray::instance() && !e->spontaneous()) mac::showInDock(false);
+#endif
 }
 
 void Window::buildMenu()
@@ -1098,8 +1148,7 @@ void Window::promptCode(const QString &n)
         m_yesBtn->setText(tr("Waiting for the other computer…"));
         if (auto *e = m_net->link()) e->confirmCode();
     };
-    raise();
-    activateWindow();
+    bringForward();
 }
 
 void Window::promptRequest()
@@ -1125,8 +1174,7 @@ void Window::promptRequest()
         if (const auto *q = m_self->peer(e->peer().fingerprint); q && m_rememberCheck->isChecked()) { auto c = *q; c.autoAccept[int(e->role())] = true; m_self->save(c); }
         e->reply(true);
     };
-    raise();
-    activateWindow();
+    bringForward();
 }
 
 Role Window::chosenRole() const { return m_dirRadio[1]->isChecked() ? Role::Lend : Role::Use; }
@@ -1196,7 +1244,7 @@ void Window::onOpened()
     connect(m_session.get(), &Session::changed, this, [this] {
         refreshConnected();
         if (std::exchange(m_wasRemote, m_session->remoteControl()) == m_session->remoteControl()) return; // camera or microphone
-        if (m_session->role() == Role::Lend && !m_session->remoteControl() && !m_parts.hidden) { raise(); activateWindow(); }
+        if (m_session->role() == Role::Lend && !m_session->remoteControl() && !m_parts.hidden && (!Tray::instance() || isVisible())) { raise(); activateWindow(); }
     });
     m_wasRemote = false;
     if (auto *a = m_session->fileTransfer()) {

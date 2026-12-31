@@ -16,8 +16,10 @@ void notifySystem(const QString &title, const QString &text)
 #include <QFileInfo>
 #include <QSystemTrayIcon>
 #include <QTimer>
+#include "tray.h"
 void notifySystem(const QString &title, const QString &text)
 {
+    if (auto *t = Tray::instance()) { t->notify(title, text); return; }
     // On Windows it comes from a tray icon: only shown while the notification lasts
     static QSystemTrayIcon *icon = nullptr;
     static QTimer *timer = nullptr;

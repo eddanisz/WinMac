@@ -228,6 +228,10 @@
         <translation>パス</translation>
     </message>
     <message>
+        <source>Start with only the icon, without opening the window.</source>
+        <translation>ウィンドウを開かずにアイコンだけで起動します。</translation>
+    </message>
+    <message>
         <source>Testing: port to listen on.</source>
         <translation>テスト用：待機するポート番号。</translation>
     </message>
@@ -1178,6 +1182,25 @@
     <message>
         <source>The connection to %1 failed: something unexpected was received.</source>
         <translation>%1への接続に失敗しました：予期しないデータを受信しました。</translation>
+    </message>
+</context>
+<context>
+    <name>Tray</name>
+    <message>
+        <source>Open Pontella</source>
+        <translation>Pontella を開く</translation>
+    </message>
+    <message>
+        <source>Disconnect</source>
+        <translation>切断</translation>
+    </message>
+    <message>
+        <source>Quit Pontella</source>
+        <translation>Pontella を終了</translation>
+    </message>
+    <message>
+        <source>Pontella: connected to %1</source>
+        <translation>Pontella: %1 に接続中</translation>
     </message>
 </context>
 </TS>

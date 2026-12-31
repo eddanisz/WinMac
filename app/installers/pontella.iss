@@ -108,7 +108,7 @@ Source: "{#Package}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 Name: "{autoprograms}\Pontella"; Filename: "{app}\Pontella.exe"
 
 [Registry]
-Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Pontella"; ValueData: """{app}\Pontella.exe"""; Flags: uninsdeletevalue; Tasks: arranque
+Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Pontella"; ValueData: """{app}\Pontella.exe"" --background"; Flags: uninsdeletevalue; Tasks: arranque
 Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Pontella"; Flags: deletevalue; Tasks: not arranque
 
 [Run]

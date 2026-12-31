@@ -112,7 +112,17 @@ jobs:
       - name: Inno Setup
         shell: pwsh
         run: |
-          Invoke-WebRequest https://jrsoftware.org/download.php/is.exe -OutFile is.exe
+          # The newest 7.x linked from the downloads page
+          $page = Invoke-WebRequest https://jrsoftware.org/isdl.php
+          $links = $page.Links.href | Where-Object { $_ -match '\.exe' } | Select-Object -Unique
+          "Links found:"; $links
+          # A file named with its version; otherwise the page's main download, checked below
+          $url = $links | Where-Object { $_ -match 'innosetup-([7-9]|\d\d)\.[\d.]*\.exe' } | Select-Object -First 1
+          if (-not $url) { $url = $links | Where-Object { $_ -match 'is\.exe' } | Select-Object -First 1 }
+          if (-not $url) { throw "No Inno Setup download on jrsoftware.org/isdl.php" }
+          $url = [Uri]::new([Uri]'https://jrsoftware.org/', $url).AbsoluteUri
+          "Downloading $url"
+          Invoke-WebRequest $url -OutFile is.exe
           $sig = Get-AuthenticodeSignature is.exe
           $v = (Get-Item is.exe).VersionInfo.ProductVersion
           "Inno Setup ${v}, signed by: $($sig.SignerCertificate.Subject)"

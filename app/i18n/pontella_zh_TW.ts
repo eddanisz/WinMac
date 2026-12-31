@@ -228,6 +228,10 @@
         <translation>路徑</translation>
     </message>
     <message>
+        <source>Start with only the icon, without opening the window.</source>
+        <translation>僅顯示圖示啟動，不開啟視窗。</translation>
+    </message>
+    <message>
         <source>Testing: port to listen on.</source>
         <translation>測試：監聽的連接埠。</translation>
     </message>
@@ -1178,6 +1182,25 @@
     <message>
         <source>The connection to %1 failed: something unexpected was received.</source>
         <translation>連線到%1失敗：收到未預期的資料。</translation>
+    </message>
+</context>
+<context>
+    <name>Tray</name>
+    <message>
+        <source>Open Pontella</source>
+        <translation>開啟 Pontella</translation>
+    </message>
+    <message>
+        <source>Disconnect</source>
+        <translation>中斷連線</translation>
+    </message>
+    <message>
+        <source>Quit Pontella</source>
+        <translation>結束 Pontella</translation>
+    </message>
+    <message>
+        <source>Pontella: connected to %1</source>
+        <translation>Pontella：已連線到 %1</translation>
     </message>
 </context>
 </TS>

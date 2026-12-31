@@ -22,6 +22,6 @@ copy /y "%~dp0controlador\LICENSE" "%P%\licencias\Virtual-Display-Driver.txt" >n
 copy /y "%~3\LICENSE.txt" "%P%\licencias\FFmpeg.txt" >nul || exit /b 1
 
 set ISCC=
-for %%i in ("%ProgramFiles%\Inno Setup 7\ISCC.exe" "%LocalAppData%\Programs\Inno Setup 7\ISCC.exe") do if exist %%i set "ISCC=%%~i"
+for %%i in ("%ProgramFiles%\Inno Setup 7\ISCC.exe" "%ProgramFiles(x86)%\Inno Setup 7\ISCC.exe" "%LocalAppData%\Programs\Inno Setup 7\ISCC.exe") do if exist %%i set "ISCC=%%~i"
 if not defined ISCC echo Missing Inno Setup ^(jrsoftware.org^). Staged files are in "%P%".& exit /b 1
 "%ISCC%" /Qp "/DVersion=%V%" "/DPackage=%P%" "/O%~f5" "%~dp0pontella.iss"

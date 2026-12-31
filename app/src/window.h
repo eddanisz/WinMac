@@ -25,12 +25,18 @@ class Window : public QWidget
 public:
     struct StatusRow { QWidget *box; QLabel *text, *detail; QProgressBar *bar; QPushButton *button; };
     Window(Identity *self, Network *net, const Session::Parts &parts, Updater *updater = nullptr);
+    void bringForward(); // in front and with focus, even if it was closed to the tray icon
 
 Q_SIGNALS:
     void languageChosen(); // already saved; whoever owns the window has to build it again
 
 protected:
     void resizeEvent(QResizeEvent *) override;
+    // With a tray icon, closing or minimizing only hides it: Pontella goes on, out of the taskbar and the Dock
+    void closeEvent(QCloseEvent *) override;
+    void changeEvent(QEvent *) override;
+    void showEvent(QShowEvent *) override;
+    void hideEvent(QHideEvent *) override;
 
 private:
     enum Page { Home, Setup, Message, Connected };

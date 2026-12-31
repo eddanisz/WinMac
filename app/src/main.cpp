@@ -1,11 +1,19 @@
 #include "language.h"
 #include "notify.h"
+#include "tray.h"
 #include "window.h"
 #ifdef Q_OS_WIN
 #include "virtual_displays_win.h"
 #endif
+#ifdef Q_OS_MACOS
+#include "mac_util.h"
+#endif
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QCryptographicHash>
+#include <QDir>
+#include <QLocalServer>
+#include <QLocalSocket>
 #include <QMessageBox>
 #include <QProcess>
 #include <QTextStream>
@@ -36,8 +44,9 @@ static int runPontella(QApplication &a)
     const QCommandLineOption portOpt({"port", "puerto"}, Strings::tr("Testing: port to listen on."), "n", QString::number(Network::Port));
     const QCommandLineOption hiddenOpt({"hidden", "oculto"}, Strings::tr("Testing: keep windows out of sight and leave the keyboard and mouse alone."));
     const QCommandLineOption checkOpt({"check", "comprobar"}, Strings::tr("Says what this computer can do and exits."));
+    const QCommandLineOption backgroundOpt({"background", "segundo-plano"}, Strings::tr("Start with only the icon, without opening the window."));
     const QCommandLineOption langOpt({"lang", "idioma"}, Strings::tr("Application language, instead of the system's: en, es, pt_BR, zh_CN, zh_TW, ja, de, fr or ru."), "lang");
-    p.addOptions({dirOpt, portOpt, hiddenOpt, checkOpt, langOpt});
+    p.addOptions({dirOpt, portOpt, hiddenOpt, checkOpt, backgroundOpt, langOpt});
     p.process(a);
 
     Identity self(p.value(dirOpt));
@@ -55,6 +64,18 @@ static int runPontella(QApplication &a)
     QString error;
     if (!self.prepare(&error)) { QMessageBox::critical(nullptr, "Pontella", error); return 1; }
     if (lang.isEmpty() && !self.language().isEmpty()) Language::apply(self.language());
+    // With a tray icon the window may be closed while Pontella runs: opening it again shows that one
+    const bool withTray = !p.isSet(hiddenOpt) && Tray::wanted();
+    const QString instanceName = "Pontella-" + QCryptographicHash::hash((QDir(self.dir()).absolutePath() + '|' + p.value(portOpt)).toUtf8(), QCryptographicHash::Sha256).toHex().left(16);
+    if (withTray) {
+        QLocalSocket other;
+        other.connectToServer(instanceName);
+        if (other.waitForConnected(1000)) {
+            if (!p.isSet(backgroundOpt)) { other.write("show"); other.waitForBytesWritten(1000); }
+            other.disconnectFromServer();
+            return 0;
+        }
+    }
     Network net(&self);
     if (!net.listen(p.value(portOpt).toUShort())) {
         QMessageBox::critical(nullptr, "Pontella", Strings::tr("Pontella is already open, or another program is using port %1.").arg(p.value(portOpt)));
@@ -76,17 +97,36 @@ static int runPontella(QApplication &a)
         parts.notify = &notifySystem;
     }
     if (parts.hidden) parts.capture = [] { return std::make_unique<NullCapture>(); };
-    Updater updater(parts.hidden ? QString() : Updater::installedPackage());
+    // Builds of this copy don't offer the original's releases: installing one would replace it
+    Updater updater(parts.hidden || QStringLiteral(PONTELLA_RELEASES_URL).isEmpty() ? QString() : Updater::installedPackage());
+    std::unique_ptr<Tray> tray;
+    QLocalServer instance;
+    if (withTray) {
+        tray = std::make_unique<Tray>(&net);
+        a.setQuitOnLastWindowClosed(false);
+        QLocalServer::removeServer(instanceName);
+        instance.listen(instanceName);
+        QObject::connect(&instance, &QLocalServer::newConnection, &instance, [&] {
+            while (auto *c = instance.nextPendingConnection()) {
+                QObject::connect(c, &QLocalSocket::disconnected, c, &QObject::deleteLater);
+                QObject::connect(c, &QLocalSocket::readyRead, c, [&tray, c] { if (c->readAll().contains("show")) tray->showWindow(); });
+            }
+        });
+    }
     // Changing the language replaces the window: its texts are set when it is built
     std::unique_ptr<Window> w;
     std::function<void()> open = [&] {
         auto next = std::make_unique<Window>(&self, &net, parts, &updater);
         QObject::connect(next.get(), &Window::languageChosen, &a, [&] { Language::apply(self.language()); open(); }, Qt::QueuedConnection);
+        if (tray) tray->setWindow(next.get());
         if (w) next->restoreGeometry(w->saveGeometry());
-        next->show();
+        if (w || !tray || !p.isSet(backgroundOpt)) next->show();
         w = std::move(next);
     };
     open();
+#ifdef Q_OS_MACOS
+    if (tray && !w->isVisible()) mac::showInDock(false); // started with only the icon
+#endif
     updater.setEnabled(self.checkUpdates());
     return a.exec();
 }

@@ -228,6 +228,10 @@
         <translation>путь</translation>
     </message>
     <message>
+        <source>Start with only the icon, without opening the window.</source>
+        <translation>Запускаться только со значком, не открывая окно.</translation>
+    </message>
+    <message>
         <source>Testing: port to listen on.</source>
         <translation>Тесты: порт для прослушивания.</translation>
     </message>
@@ -1178,6 +1182,25 @@
     <message>
         <source>The connection to %1 failed: something unexpected was received.</source>
         <translation>Сбой подключения: %1 прислал неожиданные данные.</translation>
+    </message>
+</context>
+<context>
+    <name>Tray</name>
+    <message>
+        <source>Open Pontella</source>
+        <translation>Открыть Pontella</translation>
+    </message>
+    <message>
+        <source>Disconnect</source>
+        <translation>Отключиться</translation>
+    </message>
+    <message>
+        <source>Quit Pontella</source>
+        <translation>Выйти из Pontella</translation>
+    </message>
+    <message>
+        <source>Pontella: connected to %1</source>
+        <translation>Pontella: подключено к %1</translation>
     </message>
 </context>
 </TS>

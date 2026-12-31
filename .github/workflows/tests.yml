@@ -108,27 +108,19 @@ jobs:
           export QT_QPA_FONTDIR='C:\Windows\Fonts'
           bash app/tests/run_all.sh build/tests.exe 3
       # This copy's installer, to download from the run's page: the original's would replace it
-      # Inno Setup 7 from its author (Chocolatey and the runner only have 6), checked by its signature
+      # Inno Setup 7 from its author's releases (Chocolatey and the runner only have 6)
       - name: Inno Setup
         shell: pwsh
+        env:
+          INNO_URL: https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe
+          INNO_SHA256: 8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0
         run: |
-          # The newest 7.x linked from the downloads page
-          $page = Invoke-WebRequest https://jrsoftware.org/isdl.php
-          $links = $page.Links.href | Where-Object { $_ -match '\.exe' } | Select-Object -Unique
-          "Links found:"; $links
-          # A file named with its version; otherwise the page's main download, checked below
-          $url = $links | Where-Object { $_ -match 'innosetup-([7-9]|\d\d)\.[\d.]*\.exe' } | Select-Object -First 1
-          if (-not $url) { $url = $links | Where-Object { $_ -match 'is\.exe' } | Select-Object -First 1 }
-          if (-not $url) { throw "No Inno Setup download on jrsoftware.org/isdl.php" }
-          $url = [Uri]::new([Uri]'https://jrsoftware.org/', $url).AbsoluteUri
-          "Downloading $url"
-          Invoke-WebRequest $url -OutFile is.exe
+          Invoke-WebRequest $env:INNO_URL -OutFile is.exe
+          if ((Get-FileHash is.exe -Algorithm SHA256).Hash -ne $env:INNO_SHA256) { throw "is.exe: checksum does not match" }
           $sig = Get-AuthenticodeSignature is.exe
-          $v = (Get-Item is.exe).VersionInfo.ProductVersion
-          "Inno Setup ${v}, signed by: $($sig.SignerCertificate.Subject)"
-          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Jordan Russell') { throw "Not signed by Inno Setup's author: $($sig.Status)" }
-          if ([int]($v -split '\.')[0] -lt 7) { throw "Inno Setup ${v}: 7.0.2 or later is needed" }
+          "Signed by: $($sig.SignerCertificate.Subject) ($($sig.Status))"
           Start-Process .\is.exe -Wait -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', ('/DIR="' + $env:ProgramFiles + '\Inno Setup 7"')
+          if (-not (Test-Path "$env:ProgramFiles\Inno Setup 7\ISCC.exe")) { throw "Inno Setup did not install" }
       - name: Installer
         shell: cmd
         run: |

@@ -1,6 +1,5 @@
 #include "mac_util.h"
 #import <AppKit/AppKit.h>
-#import <Carbon/Carbon.h>
 
 namespace mac {
 void showInDock(bool on)
@@ -26,35 +25,6 @@ void postMediaKey(int type, bool down, bool repeat)
         CGEventSetIntegerValueField(c, kCGEventSourceUserData, InjectedTag);
         CGEventPost(kCGHIDEventTap, c);
     }
-}
-
-bool keyForCharacter(char16_t ch, uint16_t *vk, uint64_t *flags)
-{
-    TISInputSourceRef source = TISCopyCurrentKeyboardLayoutInputSource();
-    if (!source) return false;
-    const auto data = static_cast<CFDataRef>(TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData));
-    bool found = false;
-    if (data) {
-        const auto *layout = reinterpret_cast<const UCKeyboardLayout *>(CFDataGetBytePtr(data));
-        // Plain first, then with Shift, Option or both: menus take ⌘ plus whatever types the character
-        static const struct { UInt32 carbon; uint64_t cg; } mods[] = {{0, 0}, {shiftKey >> 8, kCGEventFlagMaskShift}, {optionKey >> 8, kCGEventFlagMaskAlternate},
-                                                                    {(shiftKey | optionKey) >> 8, kCGEventFlagMaskShift | kCGEventFlagMaskAlternate}};
-        for (const auto &m : mods) {
-            for (UInt16 k = 0; k < 128 && !found; ++k) {
-                UInt32 dead = 0;
-                UniChar out[4];
-                UniCharCount n = 0;
-                if (UCKeyTranslate(layout, k, kUCKeyActionDown, m.carbon, LMGetKbdType(), kUCKeyTranslateNoDeadKeysBit, &dead, 4, &n, out) == noErr && n == 1 && out[0] == ch) {
-                    *vk = k;
-                    *flags = m.cg;
-                    found = true;
-                }
-            }
-            if (found) break;
-        }
-    }
-    CFRelease(source);
-    return found;
 }
 
 std::string frontmostApp()

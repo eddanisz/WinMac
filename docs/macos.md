@@ -90,7 +90,7 @@ Keys a Mac lacks use the ones Apple puts in their place: Help is Insert, F13 Pri
 
 Media keys work as the Mac's own: volume up, down and mute, play/pause, next and previous track, and brightness when the other computer sends it. Volume keeps changing while the key is held.
 
-A mouse's back and forward buttons go to the app as they are, which Chrome, Firefox and VS Code understand. Safari, Finder, System Settings, the App Store and Music ignore them, so there they go as ⌘[ and ⌘], typed with whatever keys the current keyboard layout needs.
+A mouse's back and forward buttons go to the app as they are, which Chrome, Firefox and VS Code understand. Safari, Finder, System Settings, the App Store and Music ignore them, so there they go as ⌘[ and ⌘]: Command alone on the keys where the brackets are on a US keyboard, as macOS places those shortcuts on layouts that type brackets with Option (Spanish, German…). The log says, for each press, the app and what was sent.
 
 ## New displays
 

@@ -175,7 +175,12 @@ public:
         // Back and forward: where the app in front ignores those buttons, as ⌘[ and ⌘]. Decided on pressing, for both
         if (c == 275 || c == 276) {
             bool &byKeys = m_navByKeys[c - 275];
-            if (pressed) byKeys = macNavigatesWithKeys(mac::frontmostApp());
+            if (pressed) {
+                const std::string app = mac::frontmostApp();
+                byKeys = macNavigatesWithKeys(app);
+                qInfo("%s in %s: as %s", c == 276 ? "forward" : "back", app.empty() ? "no app" : app.c_str(),
+                      byKeys ? (c == 276 ? "Command+]" : "Command+[") : "a mouse button");
+            }
             if (byKeys) {
                 if (pressed) postNavigation(c == 276);
                 return;
@@ -383,15 +388,17 @@ private:
         CGEventSetIntegerValueField(e, kCGMouseEventDeltaY, dy);
         post(e, m_kb.flags());
     }
-    // ⌘[ or ⌘], with whatever key types the bracket in the current layout (Option+´ on a Spanish one)
+    // ⌘[ or ⌘]: Command alone on the key where the bracket is on a US layout, as Apple's apps place those shortcuts
+    // on layouts that type the bracket with Option (Spanish, German…). The event also carries the bracket itself,
+    // for apps that match the character instead
     void postNavigation(bool forward)
     {
-        uint16_t vk = forward ? 0x1E : 0x21; // where they are on a US layout
-        uint64_t mods = 0;
-        mac::keyForCharacter(forward ? u']' : u'[', &vk, &mods);
-        const uint64_t flags = kCGEventFlagMaskCommand | mods;
-        postKey({vk, true, flags});
-        postKey({vk, false, flags});
+        const UniChar ch = forward ? u']' : u'[';
+        for (const bool down : {true, false}) {
+            CGEventRef e = CGEventCreateKeyboardEvent(m_source, CGKeyCode(forward ? 0x1E : 0x21), down);
+            if (e) CGEventKeyboardSetUnicodeString(e, 1, &ch);
+            post(e, kCGEventFlagMaskCommand);
+        }
     }
     void sendButton(quint16 c, bool pressed)
     {

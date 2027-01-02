@@ -22,8 +22,6 @@ void showInDock(bool on);
 void activateApp();
 // A media key (volume, playback, brightness) as the Mac's own keys send it: an NX_KEYTYPE value
 void postMediaKey(int type, bool down, bool repeat);
-// The key and modifiers (Shift, Option, as CGEventFlags) that type this character in the current keyboard layout
-bool keyForCharacter(char16_t ch, uint16_t *vk, uint64_t *flags);
 // The bundle identifier of the app in front, empty if none
 std::string frontmostApp();
 // While the returned object is held, the Mac won't sleep, nor will its displays

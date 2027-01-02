@@ -87,6 +87,7 @@ public:
         m_repeatTimer.setTimerType(Qt::PreciseTimer);
         connect(&m_repeatTimer, &QTimer::timeout, this, [this] {
             m_repeatTimer.setInterval(repeatMs(CFSTR("KeyRepeat"), 2));
+            if (const int media = macMediaKey(m_lastKey); media >= 0) { mac::postMediaKey(media, true, true); return; }
             for (const auto &e : m_kb.key(m_lastKey, true, true)) postKey(e);
         });
     }
@@ -171,6 +172,20 @@ public:
     void mouseButton(quint16 c, bool pressed) override
     {
         if (m_slots.empty()) return;
+        // Back and forward: where the app in front ignores those buttons, as ⌘[ and ⌘]. Decided on pressing, for both
+        if (c == 275 || c == 276) {
+            bool &byKeys = m_navByKeys[c - 275];
+            if (pressed) {
+                const std::string app = mac::frontmostApp();
+                byKeys = macNavigatesWithKeys(app);
+                qInfo("%s in %s: as %s", c == 276 ? "forward" : "back", app.empty() ? "no app" : app.c_str(),
+                      byKeys ? (c == 276 ? "Command+]" : "Command+[") : "a mouse button");
+            }
+            if (byKeys) {
+                if (pressed) postNavigation(c == 276);
+                return;
+            }
+        }
         m_buttons.removeAll(c);
         if (pressed) m_buttons << c;
         sendButton(c, pressed);
@@ -193,6 +208,15 @@ public:
         if (m_slots.empty()) return;
         m_keys.removeAll(c);
         if (pressed) m_keys << c;
+        // Volume, playback and brightness, as the Mac's own media keys; held volume keeps changing
+        if (const int media = macMediaKey(c); media >= 0) {
+            mac::postMediaKey(media, pressed, false);
+            if (pressed && macMediaKeyRepeats(media)) {
+                m_lastKey = c;
+                m_repeatTimer.start(repeatMs(CFSTR("InitialKeyRepeat"), 15));
+            } else if (pressed || c == m_lastKey) m_repeatTimer.stop();
+            return;
+        }
         for (const auto &e : m_kb.key(c, pressed)) postKey(e);
         // macOS does not auto-repeat keys injected by a program
         static const QList<quint16> noRepeat{29, 97, 42, 54, 56, 100, 125, 126, 58, 69, 70, 99, 119, 113, 163, 164, 165, 166};
@@ -364,6 +388,18 @@ private:
         CGEventSetIntegerValueField(e, kCGMouseEventDeltaY, dy);
         post(e, m_kb.flags());
     }
+    // ⌘[ or ⌘]: Command alone on the key where the bracket is on a US layout, as Apple's apps place those shortcuts
+    // on layouts that type the bracket with Option (Spanish, German…). The event also carries the bracket itself,
+    // for apps that match the character instead
+    void postNavigation(bool forward)
+    {
+        const UniChar ch = forward ? u']' : u'[';
+        for (const bool down : {true, false}) {
+            CGEventRef e = CGEventCreateKeyboardEvent(m_source, CGKeyCode(forward ? 0x1E : 0x21), down);
+            if (e) CGEventKeyboardSetUnicodeString(e, 1, &ch);
+            post(e, kCGEventFlagMaskCommand);
+        }
+    }
     void sendButton(quint16 c, bool pressed)
     {
         CGMouseButton b;
@@ -396,6 +432,7 @@ private:
     std::vector<std::unique_ptr<Slot>> m_slots;
     std::shared_ptr<void> m_awake;
     QList<quint16> m_keys, m_buttons;
+    bool m_navByKeys[2] = {}; // whether back and forward, when pressed, went as keys
     MacKeyboard m_kb;
     QHash<CGDirectDisplayID, double> m_scales; // real pixels per point
     QElapsedTimer m_moved;                     // since our last move

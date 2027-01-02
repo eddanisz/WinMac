@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <map>
 #include <set>
+#include <string_view>
 #include <vector>
 
 namespace mac_keys {
@@ -63,6 +64,32 @@ inline uint16_t pcKey(uint16_t vk)
     }
     return macToEvdev(vk);
 }
+}
+
+// Media keys don't exist as keys on a Mac: they go as system events, with these NX_KEYTYPE values. -1 for any other key
+inline int macMediaKey(uint16_t evdev)
+{
+    switch (evdev) {
+    case 113: return 7;  // mute
+    case 114: return 1;  // volume down
+    case 115: return 0;  // volume up
+    case 163: return 17; // next track
+    case 164: return 16; // play/pause
+    case 165: return 18; // previous track
+    case 224: return 3;  // brightness down
+    case 225: return 2;  // brightness up
+    }
+    return -1;
+}
+inline bool macMediaKeyRepeats(int type) { return type <= 3; } // volume and brightness, while held
+
+// Apps that ignore a mouse's back and forward buttons, but go back and forward with ⌘[ and ⌘]. The rest (Chrome,
+// Firefox, VS Code...) take the buttons as they are, and there ⌘[ may mean something else
+inline bool macNavigatesWithKeys(std::string_view bundleId)
+{
+    for (const std::string_view a : {"com.apple.Safari", "com.apple.SafariTechnologyPreview", "com.apple.finder", "com.apple.systempreferences", "com.apple.AppStore", "com.apple.Music"})
+        if (bundleId == a) return true;
+    return false;
 }
 
 struct MacKeyEvent {

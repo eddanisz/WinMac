@@ -88,6 +88,10 @@ A Mac lending its keyboard does the reverse: Command is sent as Ctrl and Control
 
 Keys a Mac lacks use the ones Apple puts in their place: Help is Insert, F13 Print Screen, F14 Scroll Lock, F15 Pause.
 
+Media keys work as the Mac's own: volume up, down and mute, play/pause, next and previous track, and brightness when the other computer sends it. Volume keeps changing while the key is held.
+
+A mouse's back and forward buttons go to the app as they are, which Chrome, Firefox and VS Code understand. Safari, Finder, System Settings, the App Store and Music ignore them, so there they go as ⌘[ and ⌘]: Command alone on the keys where the brackets are on a US keyboard, as macOS places those shortcuts on layouts that type brackets with Option (Spanish, German…). The log says, for each press, the app and what was sent.
+
 ## New displays
 
 For **Extend** and **Mirror and extend**, Pontella creates displays the size of the other computer's monitors with `CGVirtualDisplay`. macOS has no public API for this; DeskPad and BetterDisplay use the same private one, without a driver. A macOS update could change or remove it: Pontella then says so, and Mirror keeps working.
@@ -135,7 +139,7 @@ and back on afterwards with `sudo pmset -a disablesleep 0`. Keep it on power and
 - New displays: that they come online with the lid closed, and that the pointer and the picture line up on them.
 - Lending: the borrowed picture is drawn with OpenGL from its own thread, and each display window goes full screen in its own Space. Both are untested on macOS.
 - Fields that ask for a password turn on secure input, which hides keys from event taps: while one is focused, typing stays on the Mac.
-- Caps Lock is sent as one press per change. Media keys arrive as plain keys, so they don't change the system volume yet.
+- Caps Lock is sent as one press per change.
 
 ## Next
 
